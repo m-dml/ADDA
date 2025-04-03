@@ -1,0 +1,48 @@
+name: mdml
+
+channels:
+  - nvidia
+  - pytorch
+  - conda-forge
+
+dependencies:
+  - python=3.9
+  - pip
+  - pytorch-cuda=11.7
+  - pytorch=1.13
+  - pre-commit
+  - black
+  - isort
+  - flake8
+  - tensorboard
+  - torchvision>=0.14
+  - pytorch-lightning>=2
+  - hydra-core=1.3
+  - matplotlib
+  - ipython
+  - jupyterlab
+  - scikit-learn
+  - rich
+  - pandas
+  - gitpython
+  - numpy
+  - seaborn
+  - pillow
+  - coverage
+  - tqdm
+  - pylint
+  - sphinx<7.0.0
+  - sphinx-autoapi
+  - setuptools_scm
+  - pytest
+  - pytest-cov
+  - git
+  - h5py
+  - pip:
+      - onnxruntime-gpu
+      - torch-tb-profiler
+      - hydra-colorlog
+      - hydra-submitit-launcher
+      - sphinx-typo3-theme # sphinx theme
+      - seed-intersphinx-mapping
+      - torchdiffeq
