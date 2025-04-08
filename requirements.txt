@@ -1,9 +1,6 @@
 tensorboard
 hydra-core>=1.3
-scikit-learn
 rich
-pandas
-numpy
 coverage
 pylint
 setuptools_scm
@@ -17,9 +14,7 @@ torchmetrics
 torchvision
 gitpython
 black
-torchdiffeq
 h5py
-paramiko
 
 sphinx<7.0.0
 sphinx-autoapi

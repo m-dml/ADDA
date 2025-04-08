@@ -1,4 +1,4 @@
-name: mdml
+name: da-tools
 
 channels:
   - nvidia
@@ -9,7 +9,7 @@ dependencies:
   - python=3.9
   - pip
   - pytorch-cuda=11.7
-  - pytorch=1.13
+  - pytorch
   - pre-commit
   - black
   - isort
@@ -21,13 +21,8 @@ dependencies:
   - matplotlib
   - ipython
   - jupyterlab
-  - scikit-learn
   - rich
-  - pandas
   - gitpython
-  - numpy
-  - seaborn
-  - pillow
   - coverage
   - tqdm
   - pylint
@@ -45,4 +40,3 @@ dependencies:
       - hydra-submitit-launcher
       - sphinx-typo3-theme # sphinx theme
       - seed-intersphinx-mapping
-      - torchdiffeq
