@@ -1,19 +1,19 @@
 .. image:: https://img.shields.io/badge/code%20style-black-000000.svg
     :target: https://github.com/psf/black
 
-.. image:: https://codebase.helmholtz.cloud/m-dml/da_tools/badges/main/pipeline.svg
-    :target: https://codebase.helmholtz.cloud/m-dml/da_tools/pipelines/commits/main
+.. image:: https://codebase.helmholtz.cloud/m-dml/da-tools/badges/main/pipeline.svg
+    :target: https://codebase.helmholtz.cloud/m-dml/da-tools/pipelines/commits/main
 
-.. image:: https://codebase.helmholtz.cloud/m-dml/da_tools/badges/main/coverage.svg
-    :target: https://codebase.helmholtz.cloud/m-dml/da_tools/pipelines/commits/main
+.. image:: https://codebase.helmholtz.cloud/m-dml/da-tools/badges/main/coverage.svg
+    :target: https://codebase.helmholtz.cloud/m-dml/da-tools/pipelines/commits/main
 
 ===============================
-Documentation of the mdml-tools
+Documentation of the da-tools
 ===============================
 
 da_tools is a set of differentiable implementations of common data assimilation algorithms written in pytorch.
 
-Full documentation at https://m-dml.pages.hzdr.de/da_tools/
+Full documentation at https://m-dml.pages.hzdr.de/da-tools/
 
 --------------------------------------------
 
@@ -23,8 +23,8 @@ To install you have to clone the repository and install it with pip:
 
 .. code-block:: bash
 
-   git clone https://codebase.helmholtz.cloud/m-dml/da_tools.git
-   cd da_tools
+   git clone https://codebase.helmholtz.cloud/m-dml/da-tools.git
+   cd da-tools
    pip install -e .
 
 --------------------------------------------
