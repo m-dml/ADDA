@@ -45,7 +45,10 @@ def hc4dvar_single_window(
     output_times: torch.Tensor = None,
     extra_inputs: Union[List, TensorDict] = None,
     prior: StateDistribution = None,
-    optimizer_pars: dict = None,
+    optimizer=torch.optim.LBFGS,
+    optimizer_pars: dict = {},
+    n_steps: int = 10,
+    verbose=1
 ) -> State:
     """Hard constraint 4DVAR for a single window of observations.
 
@@ -57,7 +60,9 @@ def hc4dvar_single_window(
         output_times (torch.Tensor): list of times to compute rollout
         extra_inputs (Union[List, TensorDict]): extra inputs for rollout (e.g. forcing or BCs)
         prior (StateDistribution): prior distribution in initial state
+        optimizer: class of a pytorch optimizer
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
+        n_steps: int indicating the number of optimizer steps
 
     Returns:
         x0 (State): optimized initial state
@@ -82,6 +87,6 @@ def hc4dvar_single_window(
 
     loss = partial(loss_hc4dvar, rollout_func, observations, obs_operators, prior=prior)  # function of x0 only
 
-    x0 = optimize(loss, x0, optimizer_pars)
+    x0 = optimize(loss, x0, optimizer, optimizer_pars, n_steps, verbose=verbose)
 
     return x0
