@@ -8,6 +8,7 @@ torch-tb-profiler
 hydra-colorlog
 hydra-submitit-launcher
 pytorch-lightning
+tensordict-nightly
 pytest
 pytest-cov
 torchmetrics

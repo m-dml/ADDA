@@ -613,5 +613,8 @@ _version.py
 pylint.xml
 unittest.xml
 
+# vscode
+.vscode
+
 _autosummary/
 .h5
