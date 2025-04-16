@@ -40,3 +40,4 @@ dependencies:
       - hydra-submitit-launcher
       - sphinx-typo3-theme # sphinx theme
       - seed-intersphinx-mapping
+      - tensordict-nightly
