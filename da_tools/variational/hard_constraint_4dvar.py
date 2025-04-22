@@ -62,7 +62,7 @@ def hc4dvar_single_window(
         output_times (torch.Tensor): list of times to compute rollout
         extra_inputs (Union[List, TensorDict]): extra inputs for rollout (e.g. forcing or BCs)
         prior (StateDistribution): prior distribution in initial state
-        optimizer: class of a pytorch optimizer
+        optimizer_class: class of a pytorch optimizer
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
         n_steps: int indicating the number of optimizer steps
 
