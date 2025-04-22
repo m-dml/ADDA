@@ -83,6 +83,10 @@ def hc4dvar_single_window(
             raise ValueError("prior or x0_init must be specified")
     x0 = x0_init.clone().requires_grad_(True)
 
+    if 'n_steps' in optimizer_pars:
+        n_steps = optimizer_pars['n_steps']
+        del optimizer_pars['n_steps']
+
     rollout_func = partial(rollout, m_dyn, output_times, extra_inputs=extra_inputs)
 
     loss = partial(loss_hc4dvar, rollout_func, observations, obs_operators, prior=prior)  # function of x0 only
