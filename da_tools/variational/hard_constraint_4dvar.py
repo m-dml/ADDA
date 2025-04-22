@@ -1,5 +1,5 @@
 from functools import partial
-from typing import Callable, List, Union
+from typing import Callable, List, Type, Union
 
 import torch
 from da_tools.probability.distributions import StateDistribution
@@ -7,6 +7,8 @@ from da_tools.util.optimization import optimize
 from da_tools.util.state_space import rollout
 from da_tools.util.typing import State
 from tensordict import TensorDict
+from torch import Tensor
+from torch.optim.optimizer import Optimizer
 
 
 def loss_hc4dvar(
@@ -42,11 +44,11 @@ def hc4dvar_single_window(
     observations: State,  # array or less
     obs_operators: List,
     x0_init: State = None,
-    output_times: torch.Tensor = None,
+    output_times: Tensor = None,
     extra_inputs: Union[List, TensorDict] = None,
     prior: StateDistribution = None,
-    optimizer=torch.optim.LBFGS,
-    optimizer_pars: dict = {},
+    optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
+    optimizer_pars: dict = None,
     n_steps: int = 10,
     verbose=1,
 ) -> State:
@@ -75,6 +77,7 @@ def hc4dvar_single_window(
         extra_inputs = [extra_inputs for _ in output_times]
     else:
         raise TypeError("extra_inputs must be a TensorDict or list of TensorDicts")
+    optimizer_pars = dict() if optimizer_pars is None else optimizer_pars
 
     if x0_init is None:
         if prior is not None:
@@ -91,6 +94,6 @@ def hc4dvar_single_window(
 
     loss = partial(loss_hc4dvar, rollout_func, observations, obs_operators, prior=prior)  # function of x0 only
 
-    x0 = optimize(loss, x0, optimizer, optimizer_pars, n_steps, verbose=verbose)
+    x0 = optimize(loss, x0, optimizer_class, optimizer_pars, n_steps, verbose=verbose)
 
     return x0
