@@ -1,18 +1,21 @@
-from typing import Callable
+from typing import Callable, Type
 
 import torch
 from da_tools.util.typing import State
 from tensordict import TensorDict
 from torch import Tensor
+from torch.optim.optimizer import Optimizer
 
 
-def optimize(f: Callable, x: State, optimizer, optimizer_pars: dict, n_steps: int, verbose: int = 0):
+def optimize(
+    f: Callable, x: State, optimizer_class: Type[Optimizer], optimizer_pars: dict, n_steps: int = 10, verbose: int = 0
+) -> State:
     """
 
     Args:
         f (Callable): function to be minimized
         x (State): initial estimate of inputs, Tensor or TensorDict
-        optimizer: class of pytorch optimizer
+        optimizer_class: class of pytorch optimizer
         optimizer_pars: dict of optimizer parameters
         n_steps: number of optimizer steps
 
@@ -26,7 +29,7 @@ def optimize(f: Callable, x: State, optimizer, optimizer_pars: dict, n_steps: in
         assert isinstance(x, torch.Tensor)
         inputs = [x]
 
-    optimizer = optimizer(
+    optimizer = optimizer_class(
         params=inputs,
         **optimizer_pars,
     )
