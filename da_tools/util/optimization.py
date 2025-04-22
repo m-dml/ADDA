@@ -6,13 +6,7 @@ from tensordict import TensorDict
 from torch import Tensor
 
 
-def optimize(
-    f: Callable, 
-    x: State, 
-    optimizer,
-    optimizer_pars: dict, 
-    n_steps: int,
-    verbose: int = 0):
+def optimize(f: Callable, x: State, optimizer, optimizer_pars: dict, n_steps: int, verbose: int = 0):
     """
 
     Args:

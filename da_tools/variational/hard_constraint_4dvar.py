@@ -48,7 +48,7 @@ def hc4dvar_single_window(
     optimizer=torch.optim.LBFGS,
     optimizer_pars: dict = {},
     n_steps: int = 10,
-    verbose=1
+    verbose=1,
 ) -> State:
     """Hard constraint 4DVAR for a single window of observations.
 
@@ -83,9 +83,9 @@ def hc4dvar_single_window(
             raise ValueError("prior or x0_init must be specified")
     x0 = x0_init.clone().requires_grad_(True)
 
-    if 'n_steps' in optimizer_pars:
-        n_steps = optimizer_pars['n_steps']
-        del optimizer_pars['n_steps']
+    if "n_steps" in optimizer_pars:
+        n_steps = optimizer_pars["n_steps"]
+        del optimizer_pars["n_steps"]
 
     rollout_func = partial(rollout, m_dyn, output_times, extra_inputs=extra_inputs)
 
