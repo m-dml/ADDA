@@ -8,7 +8,12 @@ from torch.optim.optimizer import Optimizer
 
 
 def optimize(
-    f: Callable, x: State, optimizer_class: Type[Optimizer], optimizer_pars: dict, n_steps: int = 10, verbose: int = 0
+    f: Callable,
+    x: State,
+    optimizer_class: Type[Optimizer],
+    optimizer_pars: dict,
+    n_steps: int = 10,
+    verbose: bool = False,
 ) -> State:
     """
 
@@ -16,12 +21,12 @@ def optimize(
         f (Callable): function to be minimized
         x (State): initial estimate of inputs, Tensor or TensorDict
         optimizer_class: class of pytorch optimizer
-        optimizer_pars: dict of optimizer parameters
-        n_steps: number of optimizer steps
+        optimizer_pars (dict): dict of optimizer parameters
+        n_steps (int): number of optimizer steps
+        verbose (bool): if True, print loss at each iteration. default is False
 
     Returns:
-        x: optimized inputs to f
-
+        x (State): optimized inputs to f
     """
     if isinstance(x, TensorDict):
         inputs = [v for v in x.values() if isinstance(v, Tensor)]
@@ -47,7 +52,7 @@ def optimize(
                 optimizer.zero_grad()
             if loss.requires_grad:
                 loss.backward()
-            if verbose > 0:
+            if verbose:
                 print(f"iteration {i_opt}: loss = {loss}")
             return loss
 
