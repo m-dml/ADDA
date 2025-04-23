@@ -50,7 +50,7 @@ def hc4dvar_single_window(
     optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
     n_steps: int = 10,
-    verbose=1,
+    verbose: bool = False,
 ) -> State:
     """Hard constraint 4DVAR for a single window of observations.
 
@@ -64,8 +64,8 @@ def hc4dvar_single_window(
         prior (StateDistribution): prior distribution in initial state
         optimizer_class: class of a pytorch optimizer
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
-        n_steps: int indicating the number of optimizer steps
-
+        n_steps (int): the number of optimization steps
+        verbose (bool): if True, print loss at each iteration. default is False
     Returns:
         x0 (State): optimized initial state
     """
