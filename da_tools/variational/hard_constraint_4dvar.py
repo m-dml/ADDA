@@ -1,5 +1,5 @@
 from functools import partial
-from typing import Callable, List, Union
+from typing import Callable, List, Type, Union
 
 import torch
 from da_tools.probability.distributions import StateDistribution
@@ -7,6 +7,8 @@ from da_tools.util.optimization import optimize
 from da_tools.util.state_space import rollout
 from da_tools.util.typing import State
 from tensordict import TensorDict
+from torch import Tensor
+from torch.optim.optimizer import Optimizer
 
 
 def loss_hc4dvar(
@@ -42,10 +44,13 @@ def hc4dvar_single_window(
     observations: State,  # array or less
     obs_operators: List,
     x0_init: State = None,
-    output_times: torch.Tensor = None,
+    output_times: Tensor = None,
     extra_inputs: Union[List, TensorDict] = None,
     prior: StateDistribution = None,
+    optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
+    n_steps: int = 10,
+    verbose: bool = False,
 ) -> State:
     """Hard constraint 4DVAR for a single window of observations.
 
@@ -57,8 +62,10 @@ def hc4dvar_single_window(
         output_times (torch.Tensor): list of times to compute rollout
         extra_inputs (Union[List, TensorDict]): extra inputs for rollout (e.g. forcing or BCs)
         prior (StateDistribution): prior distribution in initial state
+        optimizer_class: class of a pytorch optimizer
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
-
+        n_steps (int): the number of optimization steps
+        verbose (bool): if True, print loss at each iteration. default is False
     Returns:
         x0 (State): optimized initial state
     """
@@ -70,6 +77,7 @@ def hc4dvar_single_window(
         extra_inputs = [extra_inputs for _ in output_times]
     else:
         raise TypeError("extra_inputs must be a TensorDict or list of TensorDicts")
+    optimizer_pars = dict() if optimizer_pars is None else optimizer_pars
 
     if x0_init is None:
         if prior is not None:
@@ -78,10 +86,14 @@ def hc4dvar_single_window(
             raise ValueError("prior or x0_init must be specified")
     x0 = x0_init.clone().requires_grad_(True)
 
+    if "n_steps" in optimizer_pars:
+        n_steps = optimizer_pars["n_steps"]
+        del optimizer_pars["n_steps"]
+
     rollout_func = partial(rollout, m_dyn, output_times, extra_inputs=extra_inputs)
 
     loss = partial(loss_hc4dvar, rollout_func, observations, obs_operators, prior=prior)  # function of x0 only
 
-    x0 = optimize(loss, x0, optimizer_pars)
+    x0 = optimize(loss, x0, optimizer_class, optimizer_pars, n_steps, verbose=verbose)
 
     return x0
