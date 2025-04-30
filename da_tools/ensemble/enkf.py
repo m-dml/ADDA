@@ -52,35 +52,26 @@ def enkf(x_ensemble, x_sim, H, std_noise, observations, N_ensembles, obs, simula
     for step, idx_step in enumerate(idx_t_after_warmup):
         # Analysis step
         if idx_step in idx_t_obs:
-            print('step:', step)
-            print('idx_step:', idx_step)
-            print('idx_t_obs[0]:', idx_t_obs[0])
             # Get the index of the observation
             idx_obs += 1
             print('idx_obs:', idx_obs)
             # Compute ensemble mean
             x_mean = torch.mean(x_ensemble, dim=0).repeat(N_ensembles, 1)
-            print('x_mean.shape:', x_mean.shape)
             # Compute ensemble perturbations
             x_perturbations = x_ensemble - x_mean
-
             # Apply inflation to the perturbations
             if inflation != 0.0:
                 x_perturbations *= inflation 
-
             # Compute the covariance matrix of perturbations
             B = x_perturbations.T @ x_perturbations / (N_ensembles - 1)
             print('B.shape:', B.shape)
             # Compute the Kalman gain
             # K = B @ H[idx_obs].T @ torch.inverse(H[idx_obs] @ B @ H[idx_obs].T + R)  # (n_dim_x, Nx_obs)
             K = compute_kalman_gain(x_ensemble, H[idx_obs], R, no_B=False, no_inverse=False)
-            print('K.shape:', K.shape)
-
             # Update ensemble
             for i in range(N_ensembles):
                 y_obs = observations(H[idx_obs], x_sim[step], torch.normal(mean=0.0, std=std_noise, size=(Nx_obs,)))
                 x_ensemble[i] = x_ensemble[i] + K @ (y_obs - H[idx_obs] @ x_ensemble[i])
-        
         # Compute the analysis mean
         x_mean = torch.mean(x_ensemble, dim=0)
         x_mean_simulations[step] = x_mean
