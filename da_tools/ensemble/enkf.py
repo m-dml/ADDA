@@ -38,82 +38,59 @@ def compute_kalman_gain(x, H, R, no_B=True, no_inverse=True, device='cpu'):
 
     return K.detach().cpu()
 
-def enkf():
-    pass
-
-def loss_hc4dvar(
-    rollout_func: Callable,
-    observations: List,
-    obs_operators: List,
-    x0: State,
-    prior: StateDistribution = None,
-):
-    """Hard constraint 4DVAR objective function.
-
-    Args:
-        x0 (State): initial state
-        rollout_func (Callable): callable that computes rollout
-        observations (List): observations for each time point
-        obs_operators (List[ObservationOperator]): observation operators for each time point
-        prior (StateDistribution): torch distribution or None
-
-    Returns:
-        loss (float): negative log likelihood or negative of un-normalized log posterior
+def enkf(x_ensemble, x_sim, H, std_noise, observations, N_ensembles, obs, simulator):
     """
-    x_all = rollout_func(x0)
-
-    logp = 0.0 if prior is None else prior.log_prob(x0)
-    for x, obs, obs_op in zip(x_all, observations, obs_operators):
-        logp += obs_op.log_prob(x, obs)
-
-    return -logp
-
-
-def hc4dvar_single_window(
-    m_dyn: Callable,
-    observations: State,  # array or less
-    obs_operators: List,
-    x0_init: State = None,
-    output_times: torch.Tensor = None,
-    extra_inputs: Union[List, TensorDict] = None,
-    prior: StateDistribution = None,
-    optimizer_pars: dict = None,
-) -> State:
-    """Hard constraint 4DVAR for a single window of observations.
-
-    Args:
-        m_dyn (Callable): time stepping operator, taking inputs x, t, dt, extra_inputs
-        observations (State): list of observations at each time point
-        obs_operators (List[ObservationOperator]): list of observation operators at each time point
-        x0_init (State): first guess of initial state. uses prior mean if None
-        output_times (torch.Tensor): list of times to compute rollout
-        extra_inputs (Union[List, TensorDict]): extra inputs for rollout (e.g. forcing or BCs)
-        prior (StateDistribution): prior distribution in initial state
-        optimizer_pars (dict): parameters for optimizer (learning rate etc.)
-
-    Returns:
-        x0 (State): optimized initial state
+    Ensemble Kalman Filter (EnKF) implementation.
     """
-    if output_times is None:
-        output_times = torch.arange(len(observations))
-    if extra_inputs is None:
-        extra_inputs = [TensorDict() for _ in output_times[:-1]]
-    elif isinstance(extra_inputs, TensorDict):
-        extra_inputs = [extra_inputs for _ in output_times]
-    else:
-        raise TypeError("extra_inputs must be a TensorDict or list of TensorDicts")
+    # EnKF
+    # Data assimilation loop
+    inflation = 1.2  # Example: Increase inflation factor (Note: inflation factor should be tuned before submitting the assignment)
+    x_simulations = torch.zeros(N_ensembles, obs.Nt_after_warmup, Nx)
+    x_mean_simulations = torch.zeros(obs.Nt_after_warmup, Nx)
+    idx_obs = -1
 
-    if x0_init is None:
-        if prior is not None:
-            x0_init = prior.mean.unsqueeze(0)  # add batch dimension to prior mean
-        else:
-            raise ValueError("prior or x0_init must be specified")
-    x0 = x0_init.clone().requires_grad_(True)
+    for step, idx_step in enumerate(idx_t_after_warmup):
+        # Analysis step
+        if idx_step in idx_t_obs:
+            print('step:', step)
+            print('idx_step:', idx_step)
+            print('idx_t_obs[0]:', idx_t_obs[0])
+            # Get the index of the observation
+            idx_obs += 1
+            print('idx_obs:', idx_obs)
+            # Compute ensemble mean
+            x_mean = torch.mean(x_ensemble, dim=0).repeat(N_ensembles, 1)
+            print('x_mean.shape:', x_mean.shape)
+            # Compute ensemble perturbations
+            x_perturbations = x_ensemble - x_mean
 
-    rollout_func = partial(rollout, m_dyn, output_times, extra_inputs=extra_inputs)
+            # Apply inflation to the perturbations
+            if inflation != 0.0:
+                x_perturbations *= inflation 
 
-    loss = partial(loss_hc4dvar, rollout_func, observations, obs_operators, prior=prior)  # function of x0 only
+            # Compute the covariance matrix of perturbations
+            B = x_perturbations.T @ x_perturbations / (N_ensembles - 1)
+            print('B.shape:', B.shape)
+            # Compute the Kalman gain
+            # K = B @ H[idx_obs].T @ torch.inverse(H[idx_obs] @ B @ H[idx_obs].T + R)  # (n_dim_x, Nx_obs)
+            K = compute_kalman_gain(x_ensemble, H[idx_obs], R, no_B=False, no_inverse=False)
+            print('K.shape:', K.shape)
 
-    x0 = optimize(loss, x0, optimizer_pars)
+            # Update ensemble
+            for i in range(N_ensembles):
+                y_obs = observations(H[idx_obs], x_sim[step], torch.normal(mean=0.0, std=std_noise, size=(Nx_obs,)))
+                x_ensemble[i] = x_ensemble[i] + K @ (y_obs - H[idx_obs] @ x_ensemble[i])
+        
+        # Compute the analysis mean
+        x_mean = torch.mean(x_ensemble, dim=0)
+        x_mean_simulations[step] = x_mean
+        print('x_mean.shape:', x_mean.shape)
+        rmse = torch.sqrt(torch.mean((x_mean - x_sim[step])**2))
+        print(f"Step {step}: RMSE = {rmse:.4f}")
 
-    return x0
+        # Forecast step
+        for i in range(N_ensembles):
+            x_simulations[i, step] = x_ensemble[i]
+            x_ensemble[i] = RK4(lambda xx: lorenz96(xx, F, dt), x_ensemble[i], dt)
+
+    return x_simulations, x_mean_simulations
