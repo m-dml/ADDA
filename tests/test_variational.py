@@ -71,5 +71,9 @@ class TestVariational(TestCase):
         for use_tensordict in [False, True]:
             x_all, y_all, obs_ops, prior, gt_posterior = generate_testdata_id(use_tensordict=use_tensordict)
 
-            x0 = hc4dvar_single_window(m_id, y_all, obs_ops, prior=prior, optimizer_pars=optimizer_pars)
+            optimizer_class = torch.optim.LBFGS
+
+            x0 = hc4dvar_single_window(
+                m_id, y_all, obs_ops, prior=prior, optimizer_class=optimizer_class, optimizer_pars=optimizer_pars
+            )
             self.assertTrue(allclose(x0, gt_posterior.mean), msg="incorrect posterior")
