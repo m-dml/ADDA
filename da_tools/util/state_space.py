@@ -1,9 +1,10 @@
+import math
 from typing import Callable, Dict, List, Union
 
 import torch
 from da_tools.util.typing import ListOfStates, State
 from tensordict import TensorDict
-from torch import Tensor
+from torch import searchsorted, Tensor
 
 
 def rollout(
@@ -106,9 +107,47 @@ def weighted_mse(x: State, mu: State, sigma: State) -> State:
         assert isinstance(mu, Tensor)
         return (((x - mu) / sigma) ** 2).mean()
     elif isinstance(x, TensorDict):
-        wmse = 0.0
+        wmse = torch.Tensor([0.0])
         for key in x.keys():
             wmse += (((x[key] - mu[key]) / sigma[key]) ** 2).mean()
         return wmse
     else:
         raise ValueError("x, mu and sigma must be a tensor or tensordict")
+
+
+def sliding_windows(
+    observation_times: Tensor,
+    window_duration: Union[float, int],
+    shift_fraction: float = 0.25,
+    discard_partial: bool = False,
+) -> Tensor:
+    """Get time windows for sliding window data assimilation.
+
+    Args:
+        observation_times (Tensor): times for each observation
+        window_duration (Union[float, int]): length of assimilation window in time units
+        shift_fraction (float, optional): shift between windows as fraction window length, default 0.25.
+        discard_partial (bool, optional): Discard windows extending beyond final observation, defaults False.
+    """
+    t0 = observation_times[0]
+    trange = observation_times[-1] - t0
+    shift = window_duration * shift_fraction  # time shift between consecutive windows
+    if isinstance(window_duration, int) and shift % 1 == 0 and observation_times.dtype in (torch.int32, torch.int64):
+        shift = int(shift)
+
+    if discard_partial:
+        n_windows = int((trange - window_duration) // shift)
+    else:
+        n_windows = math.ceil(trange / shift)  # this doesn't do a window starting on the final obs. correct?
+    windows = [(t0 + n * shift, t0 + n * shift + window_duration) for n in range(n_windows)]
+
+    idx_ranges = []  # index ranges into observation_times for each window
+    s = 0
+    for t_start, t_end in windows:
+        s += searchsorted(observation_times[s:], t_start, right=False).item()
+        e = (
+            s + searchsorted(observation_times[s:], t_end, right=True).item()
+        )  # index of first observation after the current window
+        idx_ranges.append((s, e))
+
+    return torch.tensor(windows), idx_ranges

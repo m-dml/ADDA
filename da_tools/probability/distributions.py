@@ -30,8 +30,8 @@ class StateDistribution(ABC):
         raise NotImplementedError
 
 
-class IidGaussian(StateDistribution):
-    """Independent and identically distributed normal distribution for state.
+class DiagonalGaussian(StateDistribution):
+    """Diagonal normal distribution for state.
 
     When mu/sigma are tensors, they should not have a batch dimension.
 
@@ -43,19 +43,24 @@ class IidGaussian(StateDistribution):
     """
 
     def __init__(self, mu: State, sigma: State):
-        super(IidGaussian, self).__init__()
+        super(DiagonalGaussian, self).__init__()
         self.mu, self.sigma = mu, sigma
         if isinstance(mu, Tensor):
             assert isinstance(sigma, Tensor)
             self.is_tensor, self.is_tensordict = True, False
+            assert mu.shape == sigma.shape
         elif isinstance(mu, TensorDict):
             assert isinstance(sigma, TensorDict)
-            assert mu.shape == sigma.shape  # note this just compares batch dimensions
+            assert mu.shape == sigma.shape  # for a TensorDict this just compares batch dimensions
+            for key in mu.keys():
+                assert mu[key].shape == sigma[key].shape
+            for key in sigma.keys():
+                assert key in mu.keys()
             self.is_tensor, self.is_tensordict = False, True
         else:
             raise ValueError("Invalid type for mu")
 
-    def log_prob(self, x: State, normalized: bool = False) -> float:
+    def log_prob(self, x: State, normalized: bool = False) -> Tensor:
         """Compute log probability of state.
 
         Args:
