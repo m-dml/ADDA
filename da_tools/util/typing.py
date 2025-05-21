@@ -5,3 +5,4 @@ from torch import Tensor
 
 State = Union[Tensor, TensorDict]
 ListOfStates = List[State]
+ObservationSet = Union[ListOfStates, Tensor]

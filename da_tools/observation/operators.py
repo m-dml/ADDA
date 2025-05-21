@@ -5,13 +5,14 @@ import torch
 from da_tools.util.state_space import mask_state, weighted_mse
 from da_tools.util.typing import State
 from tensordict import TensorDict
+from torch import Tensor
 
 
 class ObservationOperator(ABC):
     """Base class for all observation operators."""
 
     @abstractmethod
-    def log_prob(self, x: State, y: State) -> float:
+    def log_prob(self, x: State, y: State) -> Tensor:
         """Compute log likelihood probability.
 
         Args:
@@ -42,7 +43,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
         super(MaskedIidGaussianObsOp, self).__init__()
         self.mask, self.sigma = mask, sigma
 
-    def log_prob(self, x: State, y: State, normalized: bool = False) -> float:
+    def log_prob(self, x: State, y: State, normalized: bool = False) -> Tensor:
         """Compute log likelihood probability.
 
         Args:
@@ -71,6 +72,16 @@ def generate_mask(
     p_obs: Union[float, torch.Tensor, TensorDict],
     constant_obs_count: bool = True,
 ) -> State:
+    """Generate a random mask for a Tensor-based or Tensordict-based state.
+
+    Args:
+        shape (Union[TensorDict, torch.Size, List, Tuple]): _description_
+        p_obs (Union[float, torch.Tensor, TensorDict]): _description_
+        constant_obs_count (bool, optional): _description_. Defaults to True.
+
+    Returns:
+        mask: random mask, a bool Tensor oa Tensordict containing bool Tensors.
+    """
     if isinstance(shape, TensorDict) or isinstance(shape, Dict):
         mask = TensorDict()
         for field, s in shape.items():
