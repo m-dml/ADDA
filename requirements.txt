@@ -18,3 +18,4 @@ sphinx<7.0.0
 sphinx-autoapi
 sphinx-typo3-theme # sphinx theme
 seed-intersphinx-mapping
+git+https://codebase.helmholtz.cloud/m-dml/hidden-process-learning.git # coda
