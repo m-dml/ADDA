@@ -36,8 +36,6 @@ dependencies:
   - pip:
       - onnxruntime-gpu
       - torch-tb-profiler
-      - hydra-colorlog
-      - hydra-submitit-launcher
       - sphinx-typo3-theme # sphinx theme
       - seed-intersphinx-mapping
-      - tensordict-nightly
+      - tensordict==0.8.3
