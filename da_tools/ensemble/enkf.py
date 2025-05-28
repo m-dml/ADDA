@@ -51,7 +51,7 @@ def compute_kalman_gain(x, H, R, inflation, no_B=True, no_inverse=True, device='
     return K.detach().cpu()
 
 
-def enkf_assimilation(x_ensemble, x_sim, H, R, dynamics, inflation=1.0, device="cpu"):
+def enkf_assimilation(x_ensemble, x_sim, H, R, dynamics, obs_time, inflation=1.0, device="cpu"):
     """_summary_
 
     Args:
@@ -60,6 +60,7 @@ def enkf_assimilation(x_ensemble, x_sim, H, R, dynamics, inflation=1.0, device="
         H (_type_): _description_
         R (_type_): _description_
         dynamics (_type_): _description_
+        obs_time (List[int]): _description_
         inflation (float, optional): _description_. Defaults to 1.0.
         device (str, optional): _description_. Defaults to "cpu".
 
@@ -69,12 +70,16 @@ def enkf_assimilation(x_ensemble, x_sim, H, R, dynamics, inflation=1.0, device="
     # x_simulations = torch.zeros(N_ensembles, Nt_after_warmup, Nx)
     
     idx_t_after_warmup = x_ensemble.shape[0]
+    N_ens = x_ensemble.shape[1]
+    Nx_obs = H.shape[1]  # number of observations
+    std_noise = R.sqrt()  # standard deviation of the noise
+
     x_hat = torch.zeros(idx_t_after_warmup, x_ensemble.shape[1])
     idx_obs = -1
 
     for step, idx_step in enumerate(idx_t_after_warmup):
         # Analysis step
-        if idx_step in idx_t_obs:
+        if idx_step in obs_time:
             idx_obs += 1
             K = compute_kalman_gain(
                 x=x_ensemble,
@@ -96,8 +101,6 @@ def enkf_assimilation(x_ensemble, x_sim, H, R, dynamics, inflation=1.0, device="
         x_hat[step] = torch.mean(x_ensemble, dim=0)
         # Forecast step
         for i in range(N_ens):
-            # x_simulations[i, step] = x_ensemble[i]
-            # x_ensemble[i] = RK4(lambda xx: lorenz96(xx, F, dt), x_ensemble[i], dt)
             x_ensemble[i] = dynamics(x_ensemble[i])
 
     return x_hat
