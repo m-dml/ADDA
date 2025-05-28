@@ -85,7 +85,7 @@ def enkf_assimilation(x_ensemble, x_sim, H, R, dynamics, inflation=1.0, device="
                 no_inverse=True,
                 device=device
             )
-            for i in range(N_ensembles):
+            for i in range(N_ens):
                 y_obs = observations(
                     H[idx_obs], x_sim[step],
                     torch.normal(mean=0.0, std=std_noise, size=(Nx_obs,))
@@ -95,7 +95,7 @@ def enkf_assimilation(x_ensemble, x_sim, H, R, dynamics, inflation=1.0, device="
         # Compute the analysis mean
         x_hat[step] = torch.mean(x_ensemble, dim=0)
         # Forecast step
-        for i in range(N_ensembles):
+        for i in range(N_ens):
             # x_simulations[i, step] = x_ensemble[i]
             # x_ensemble[i] = RK4(lambda xx: lorenz96(xx, F, dt), x_ensemble[i], dt)
             x_ensemble[i] = dynamics(x_ensemble[i])
