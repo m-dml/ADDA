@@ -162,18 +162,18 @@ def RandomMaskedSparseMatrixObsOp(
         obs_op (SparseMatrixObsOp): Observation operator with the desired random masking and noise
     """
     mask = generate_mask(state_shape, p_obs, constant_obs_count=constant_obs_count)
-    H_sparse_combined, _, _, _ = generate_observation_operator(mask)
+    H_sparse_combined, _, _, _ = generate_H_from_mask(mask)
     return SparseMatrixObsOp(H_sparse_combined, sigma)
 
-
-def generate_observation_operator(mask, idx_t):
+# write a function to generate the observation operator from the mask
+def generate_H_from_mask(mask):
     mask_indices = []
     H = []
     num_channel = mask.shape[1]
     Nx = mask.shape[2]
     Ny = mask.shape[3]
     for c in range(num_channel):
-        indices = torch.nonzero(mask[idx_t, c, :, :] == 1, as_tuple=False)
+        indices = torch.nonzero(mask[:, c, ...] == 1, as_tuple=False)
         mask_indices.append(indices)
         H_channel = torch.zeros(len(indices), Nx * Ny)
         H_channel[torch.arange(len(indices)), indices[:, 0] * Ny + indices[:, 1]] = 1
@@ -188,4 +188,4 @@ def generate_observation_operator(mask, idx_t):
 
     H_sparse_combined = torch.sparse_coo_tensor(indices_combined_sparse, values_combined_sparse, (total_obs, num_channel * Nx * Ny))
 
-    return H_sparse_combined, H, mask_indices, total_obs
+    return H_sparse_combined
