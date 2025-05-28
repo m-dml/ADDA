@@ -51,20 +51,20 @@ def compute_kalman_gain(x, H, R, inflation, no_B=True, no_inverse=True, device='
     return K.detach().cpu()
 
 
-def enkf_assimilation(
-    x_ensemble, x_sim, idx_t_obs,  
-    obs_op, 
-    N_ensembles, 
-    H, R,
-    inflation=1.0, 
-    device="cpu"
-):
-    """
-    Run Ensemble Kalman Filter (EnKF) data assimilation loop.
+def enkf_assimilation(x_ensemble, x_sim, H, R, dynamics, inflation=1.0, device="cpu"):
+    """_summary_
+
+    Args:
+        x_ensemble (_type_): _description_
+        x_sim (_type_): _description_
+        H (_type_): _description_
+        R (_type_): _description_
+        dynamics (_type_): _description_
+        inflation (float, optional): _description_. Defaults to 1.0.
+        device (str, optional): _description_. Defaults to "cpu".
 
     Returns:
-        x_simulations: Ensemble trajectories (N_ensembles, Nt_after_warmup, Nx)
-        x_mean_simulations: Mean trajectory (Nt_after_warmup, Nx)
+        _type_: _description_
     """
     # x_simulations = torch.zeros(N_ensembles, Nt_after_warmup, Nx)
     
