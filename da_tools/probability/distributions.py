@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 
-from da_tools.util.state_space import weighted_mse
+from da_tools.util.state_space import same_shape, weighted_mse
 from da_tools.util.typing import State
 from tensordict import TensorDict
 from torch import randn_like, Tensor
@@ -45,17 +45,10 @@ class DiagonalGaussian(StateDistribution):
     def __init__(self, mu: State, sigma: State):
         super(DiagonalGaussian, self).__init__()
         self.mu, self.sigma = mu, sigma
+        assert same_shape(mu, sigma), "mu/sigma mismatch"
         if isinstance(mu, Tensor):
-            assert isinstance(sigma, Tensor)
             self.is_tensor, self.is_tensordict = True, False
-            assert mu.shape == sigma.shape
         elif isinstance(mu, TensorDict):
-            assert isinstance(sigma, TensorDict)
-            assert mu.shape == sigma.shape  # for a TensorDict this just compares batch dimensions
-            for key in mu.keys():
-                assert mu[key].shape == sigma[key].shape
-            for key in sigma.keys():
-                assert key in mu.keys()
             self.is_tensor, self.is_tensordict = False, True
         else:
             raise ValueError("Invalid type for mu")

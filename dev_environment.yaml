@@ -39,3 +39,4 @@ dependencies:
       - sphinx-typo3-theme # sphinx theme
       - seed-intersphinx-mapping
       - tensordict==0.8.3
+      - git+https://codebase.helmholtz.cloud/m-dml/mdml-sim@main

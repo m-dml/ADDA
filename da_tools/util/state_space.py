@@ -1,10 +1,9 @@
-import math
 from typing import Callable, Dict, List, Union
 
 import torch
 from da_tools.util.typing import ListOfStates, State
 from tensordict import TensorDict
-from torch import searchsorted, Tensor
+from torch import Tensor
 
 
 def rollout(
@@ -17,7 +16,7 @@ def rollout(
 
     Args:
         m_dyn (Callable): time stepping function with inputs x, t, dt, extra_inputs
-        x0 (State): initial state, generally a dict of tensors, each with a batch dimension
+        x0 (State): initial state, a tensor or tensordict, with a batch dimension
         output_times (torch.Tensor): times relative to initialization to produce output. must be increasing.
                                     optionally includes 0.
         extra_inputs (Union[List, Dict]): extra inputs (e.g. BCs, forcing) for each instance of calling the time
@@ -115,39 +114,23 @@ def weighted_mse(x: State, mu: State, sigma: State) -> State:
         raise ValueError("x, mu and sigma must be a tensor or tensordict")
 
 
-def sliding_windows(
-    observation_times: Tensor,
-    window_duration: Union[float, int],
-    shift_fraction: float = 0.25,
-    discard_partial: bool = False,
-) -> Tensor:
-    """Get time windows for sliding window data assimilation.
+def same_shape(x1: State, x2: State):
+    """Check whether two system states have the same dimensions.
 
     Args:
-        observation_times (Tensor): times for each observation
-        window_duration (Union[float, int]): length of assimilation window in time units
-        shift_fraction (float, optional): shift between windows as fraction window length, default 0.25.
-        discard_partial (bool, optional): Discard windows extending beyond final observation, defaults False.
+        x1 (State): first state
+        x2 (State): second state
+
+    Returns:
+        is_same (bool): True if states are the same type (tensor vs. tensordict) and have the same batch/spatial
+          dimensions (for all keys as needed).
     """
-    t0 = observation_times[0]
-    trange = observation_times[-1] - t0
-    shift = window_duration * shift_fraction  # time shift between consecutive windows
-    if isinstance(window_duration, int) and shift % 1 == 0 and observation_times.dtype in (torch.int32, torch.int64):
-        shift = int(shift)
+    if isinstance(x1, Tensor):
+        return isinstance(x2, Tensor) and x1.shape == x2.shape
 
-    if discard_partial:
-        n_windows = int((trange - window_duration) // shift)
-    else:
-        n_windows = math.ceil(trange / shift)  # this doesn't do a window starting on the final obs. correct?
-    windows = [(t0 + n * shift, t0 + n * shift + window_duration) for n in range(n_windows)]
-
-    idx_ranges = []  # index ranges into observation_times for each window
-    s = 0
-    for t_start, t_end in windows:
-        s += searchsorted(observation_times[s:], t_start, right=False).item()
-        e = (
-            s + searchsorted(observation_times[s:], t_end, right=True).item()
-        )  # index of first observation after the current window
-        idx_ranges.append((s, e))
-
-    return torch.tensor(windows), idx_ranges
+    if not isinstance(x2, TensorDict) or x1.shape != x2.shape or x1.keys() != x2.keys():
+        return False
+    for k in x1.keys():
+        if x1[k].shape != x2[k].shape:
+            return False
+    return True
