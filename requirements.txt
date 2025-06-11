@@ -13,6 +13,7 @@ torchvision
 gitpython
 black
 h5py
+git+https://codebase.helmholtz.cloud/m-dml/mdml-sim@main
 
 sphinx<7.0.0
 sphinx-autoapi

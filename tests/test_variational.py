@@ -84,7 +84,7 @@ def true_posterior_hc_id(obs_ops, y_all, prior, noise_sd=1.0, use_tensordict=Fal
 
 
 class TestVariational(TestCase):
-    def test_singlewindow(self):
+    def test_hc4dvar_singlewindow(self):
         for use_tensordict in [False, True]:
             noise_sd = torch.rand(1).item() * 0.2 + 0.9
 
@@ -96,7 +96,7 @@ class TestVariational(TestCase):
                 m_id,
                 y_all,
                 obs_ops,
-                prior=prior,
+                background_prior=prior,
                 optimizer_class=optimizer_class,
                 optimizer_pars=optimizer_pars,
                 n_steps=n_steps,
@@ -106,7 +106,7 @@ class TestVariational(TestCase):
 
             self.assertTrue(allclose(x0, gt_posterior.mean), msg="incorrect posterior")
 
-    def test_slidingwindow(self):
+    def test_hc4dvar_slidingwindow(self):
         window_duration = 5
         shift_fraction = 0.4
 
@@ -125,7 +125,7 @@ class TestVariational(TestCase):
                     window_duration=window_duration,
                     shift_fraction=shift_fraction,
                     discard_partial=discard_partial,
-                    prior=prior,
+                    background_prior=prior,
                     optimizer_class=optimizer_class,
                     optimizer_pars=optimizer_pars,
                     n_steps=n_steps,
