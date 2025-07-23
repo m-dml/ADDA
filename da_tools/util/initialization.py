@@ -1,17 +1,37 @@
 import torch
+from da_tools.observation.data import FullStateObservationSet, MaskedStateObservationSet, ObservationSet
+from da_tools.system.state import State
+from torch import full_like
 
 
-def naive_initialization(observations, mask):
+def naive_initialization(observations: ObservationSet) -> State:
     """A basic initialization where each variable takes the value of the closest observation in the future.
 
     Args:
         observations: a set of possibly noise observations
         mask: a binary mask indicating when observations are available
     """
-    init = torch.zeros(1, mask.shape[0], mask.shape[1])
+    if isinstance(ObservationSet, FullStateObservationSet):
+        return observations.state
+    assert isinstance(
+        observations, MaskedStateObservationSet
+    ), f"naive initialization not supported for observations of type {type(observations)}"
+    init = full_like(observations.state.fields, torch.nan)
+    B, T = observations.state.fields.batch_size
+    assert B == 1, "batching is not support by naive_initialization"
     with torch.no_grad():
-        for time in range(mask.shape[0] - 1, -1, -1):
-            dims = torch.where(mask[time, :] == 1)[0]
-            for i in range(len(dims)):
-                init[0, : time + 1, dims[i].item()] = observations[time * (len(observations) // mask.shape[0]) + i]
-    return init
+        for key, mask in observations.mask.fields.items():
+            init_vals, mask_vals, obs_vals = (
+                init[key].squeeze(0),
+                mask.squeeze(0),
+                observations.state.fields[key].squeeze(0),
+            )
+
+            for t in range(T - 1, -1, -1):  # reverse order
+                mask_t = mask_vals[t, :]
+                init_vals[: t + 1, mask_t] = obs_vals[t : t + 1, mask_t]
+
+            init[key] = init_vals.unsqueeze(0)
+
+    init = init.detach().clone()  # to prevent sharing memory with observations, which should not change. necessary?
+    return State(init, observations.state.time_axis)

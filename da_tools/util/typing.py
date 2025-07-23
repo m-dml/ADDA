@@ -1,8 +1,5 @@
-from typing import List, Union
+from typing import List
 
-from tensordict import TensorDict
-from torch import Tensor
+from da_tools.system.state import State
 
-State = Union[Tensor, TensorDict]
 ListOfStates = List[State]
-ObservationSet = Union[ListOfStates, Tensor]

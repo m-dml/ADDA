@@ -1,4 +1,4 @@
-from typing import Callable, Type
+from typing import Callable, Type, Union
 
 import torch
 from da_tools.util.typing import State
@@ -9,7 +9,7 @@ from torch.optim.optimizer import Optimizer
 
 def optimize(
     f: Callable,
-    x: State,
+    x: Union[Tensor, TensorDict],
     optimizer_class: Type[Optimizer],
     optimizer_pars: dict,
     n_steps: int = 10,
@@ -19,14 +19,14 @@ def optimize(
 
     Args:
         f (Callable): function to be minimized
-        x (State): initial estimate of inputs, Tensor or TensorDict
+        x (Union[Tensor, TensorDict]): initial estimate of inputs
         optimizer_class: class of pytorch optimizer
         optimizer_pars (dict): dict of optimizer parameters
         n_steps (int): number of optimizer steps
         verbose (bool): if True, print loss at each iteration. default is False
 
     Returns:
-        x (State): optimized inputs to f
+        x (Union[Tensor, TensorDict]): optimized inputs to f
     """
     if isinstance(x, TensorDict):
         inputs = [v for v in x.values() if isinstance(v, Tensor)]
