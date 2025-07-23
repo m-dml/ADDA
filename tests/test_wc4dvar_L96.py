@@ -1,13 +1,50 @@
+from functools import partial
 from unittest import TestCase
 
 import torch
-from da_tools.observation.operators import MaskedIidGaussianObsOp, RandomMaskedIidGaussianObsOp
+from da_tools.observation.operators import random_sparse_noisy_obs
 from da_tools.probability.distributions import DiagonalGaussian
+from da_tools.system.state import State
 from da_tools.util.initialization import naive_initialization
-from da_tools.variational.weak_constraint_4dvar import wc4dvar_single_window
+from da_tools.variational.base import assemble_analysis
+from da_tools.variational.weak_constraint_4dvar import wc4dvar_single_window, wc4dvar_sliding_window
 from mdml_sim.lorenz96 import L96Simulator
+from tensordict import TensorDict
 
-optimizer_pars = {"lr": 1e0}
+
+def setup_task(
+    n_variables=40,
+    time_step=0.01,
+    nb_steps=800,
+    nb_steps_burnt=400,
+    noise_amplitude=1.0,
+    p_obs=0.25,
+    end_window_offset=50,
+    forcing=8.0,
+):
+    groundtruth = generate_groundtruth(
+        n_variables, time_step, nb_steps, nb_steps_burnt=nb_steps_burnt, forward_operator=L96Simulator(forcing=forcing)
+    )
+    groundtruth, obs_op, observations = random_sparse_noisy_obs(groundtruth, noise_amplitude, p_obs)
+    T = groundtruth.time_axis.nelement()
+
+    model_error_shape = (1, T - end_window_offset - 1, n_variables)
+    model_error_distribs = DiagonalGaussian(
+        torch.zeros(*model_error_shape),
+        torch.ones(*model_error_shape),
+    )
+
+    m_dyn = partial(next_step_function, L96Simulator(forcing=forcing))
+
+    initialization = naive_initialization(observations)
+
+    # discard last time segment so initialization is valid everywhere
+    initialization = initialization[:, :-end_window_offset]
+    observations = observations.restrict_time_domain(obs_op.time_axis[0], obs_op.time_axis[-end_window_offset])
+    obs_op = obs_op.restrict_time_domain(obs_op.time_axis[0], obs_op.time_axis[-end_window_offset])
+    groundtruth = groundtruth[:, :-end_window_offset]
+
+    return groundtruth, obs_op, observations, model_error_distribs, m_dyn, initialization
 
 
 def generate_groundtruth(
@@ -18,51 +55,70 @@ def generate_groundtruth(
     forecast_steps = torch.arange(0, nb_steps_total) * time_step
     time_series = forward_operator.integrate(time=forecast_steps, state=initial_state).squeeze()
     time_series = time_series[nb_steps_burnt:]
-    return time_series, forecast_steps[:nb_steps]
+    return State(time_series.reshape(1, *time_series.shape), time_axis=forecast_steps[:nb_steps])
+
+
+def next_step_function(forward_operator, x: State, dt: float, dynamic_inputs: State, static_inputs: State):
+    B, T = x.fields.batch_size[:2]
+    x_tensor = x.fields.reshape(-1)["x"]  # combine batch and time dimensions, leave others intact
+    integrated = forward_operator.integrate(torch.arange(2) * dt, x_tensor)[:, 1]
+    integrated = integrated.unsqueeze(0)  # re-add batch dimension
+    new_fields = TensorDict(x=integrated, batch_size=(1, T))
+    return State(new_fields, time_axis=x.time_axis + dt)
 
 
 class TestVariational(TestCase):
     def test_singlewindow(self):
-        forward_operator = L96Simulator(forcing=8.0)
-        n_variables = 40
-        nb_steps = 800
-        end_window_offset = 50
-        time_step = 0.01
-        noise_amplitude = 1
-        obs_proportion = 0.25
-        groundtruth, forecast_steps = generate_groundtruth(
-            n_variables, time_step, nb_steps, forward_operator=forward_operator
-        )
-        obs_op = RandomMaskedIidGaussianObsOp(groundtruth.shape, noise_amplitude, obs_proportion)
-        observations = obs_op.sample(groundtruth)
-        model_error_distribs = DiagonalGaussian(
-            torch.zeros(obs_op.mask.shape[0] - end_window_offset - 1, obs_op.mask.shape[1]),
-            torch.ones(obs_op.mask.shape[0] - end_window_offset - 1, obs_op.mask.shape[1]),
-        )
-
-        def next_step_function(x, t, dt, ei):
-            x_shape = x.shape
-            integrated = forward_operator.integrate(torch.arange(0, 2 * dt, dt), x.flatten(0, 1))[:, 1]
-            return integrated.reshape(tuple(s for s in x_shape))
-
-        initialization_ = naive_initialization(observations, obs_op.mask)
-        initialization = torch.zeros(1, obs_op.mask.shape[0] - end_window_offset, obs_op.mask.shape[1])
-        with torch.no_grad():
-            initialization[:, :] = initialization_[:, : nb_steps - end_window_offset]
+        groundtruth, obs_op, observations, model_error_distribs, m_dyn, initialization = setup_task()
 
         assimilated_series = wc4dvar_single_window(
-            next_step_function,
-            observations[: int((nb_steps - end_window_offset) * obs_proportion * n_variables)],
-            MaskedIidGaussianObsOp(obs_op.mask[: nb_steps - end_window_offset], noise_amplitude),
+            m_dyn,
+            observations,
+            obs_op,
             model_error_distribs,
-            initialization,
-            forecast_steps[: nb_steps - end_window_offset],
+            x_init=initialization,
             optimizer_pars={"lr": 1},
             alpha=1e4,
             n_steps=50,
             verbose=False,
         )
 
-        MSE = torch.mean((assimilated_series[0] - groundtruth[: assimilated_series.shape[1]]) ** 2)
+        # sum MSE over space and time:
+        MSE = ((assimilated_series - groundtruth).fields["x"] ** 2).mean()
+
         print(f"MSE of assimilated trajectory: {MSE}")
         self.assertTrue(MSE < 0.02, msg="The performance is worse than usual observed results.")
+
+    def test_slidingwindow(self, shift_fraction=0.4, discard_partial=False, window_duration_steps=200):
+        groundtruth, obs_op, observations, model_error_distribs, m_dyn, initialization = setup_task()
+
+        window_duration = window_duration_steps * (groundtruth.time_axis[1] - groundtruth.time_axis[0])
+
+        x_eachwin, windows, idx_ranges = wc4dvar_sliding_window(
+            m_dyn,
+            observations,
+            obs_op,
+            model_error_distribs=model_error_distribs,
+            x_init=initialization[:, :window_duration_steps],
+            window_duration=window_duration,
+            shift_fraction=shift_fraction,
+            discard_partial=discard_partial,
+            background_prior=None,
+            optimizer_pars={"lr": 1},
+            alpha=1e4,
+            n_steps=50,
+            verbose=False,
+        )
+
+        is_weak = True
+
+        analysis = assemble_analysis(
+            x_eachwin,
+            idx_ranges,
+            obs_op.time_axis,
+            is_weak,
+            m_dyn=m_dyn,
+        )
+
+        MSE = ((analysis - groundtruth).fields["x"] ** 2).mean()
+        print(f"MSE of assimilated trajectory: {MSE}")
