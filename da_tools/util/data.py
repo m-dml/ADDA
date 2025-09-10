@@ -3,24 +3,6 @@ from typing import Union
 import torch
 from tensordict import TensorDict
 from torch import Tensor
-from torch.types import Number
-
-
-def full_like(x: Union[Tensor, TensorDict], value: Number) -> Union[Tensor, TensorDict]:
-    """Creates a copy of a Tensor or TensorDict with all values set to the same fill value.
-
-    Args:
-        x (Union[Tensor, TensorDict]): input to be copied and filled
-        value (Number): fill value
-
-    Returns:
-        Union[Tensor, TensorDict]: filled and copied input
-    """
-    if isinstance(x, Tensor):
-        return torch.full_like(x, value)
-    if isinstance(x, TensorDict):
-        return torch.full_like(x.detach().clone(), value)  # without this, values in x will be overwritten!
-    raise TypeError("input to da_tools.util.data.full_like must be a Tensor or TensorDict")
 
 
 def as_TensorDict(x: Union[Tensor, TensorDict]):
