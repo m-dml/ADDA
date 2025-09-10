@@ -9,11 +9,10 @@ from da_tools.observation.data import (
     ObservationSet,
 )
 from da_tools.system.state import State
-from da_tools.util.data import full_like
 from da_tools.util.mask import mask_like, mask_state
 from da_tools.util.state_space import same_shape, weighted_sse
 from tensordict import TensorDict
-from torch import Tensor
+from torch import full_like, Tensor
 
 
 class ObservationOperator(ABC):

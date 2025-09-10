@@ -19,7 +19,6 @@ def setup_task(
     nb_steps_burnt=400,
     noise_amplitude=1.0,
     p_obs=0.25,
-    end_window_offset=50,
     forcing=8.0,
 ):
     groundtruth = generate_groundtruth(
@@ -28,7 +27,7 @@ def setup_task(
     groundtruth, obs_op, observations = random_sparse_noisy_obs(groundtruth, noise_amplitude, p_obs)
     T = groundtruth.time_axis.nelement()
 
-    model_error_shape = (1, T - end_window_offset - 1, n_variables)
+    model_error_shape = (1, T - 1, n_variables)
     model_error_distribs = DiagonalGaussian(
         torch.zeros(*model_error_shape),
         torch.ones(*model_error_shape),
@@ -37,12 +36,6 @@ def setup_task(
     m_dyn = partial(next_step_function, L96Simulator(forcing=forcing))
 
     initialization = naive_initialization(observations)
-
-    # discard last time segment so initialization is valid everywhere
-    initialization = initialization[:, :-end_window_offset]
-    observations = observations.restrict_time_domain(obs_op.time_axis[0], obs_op.time_axis[-end_window_offset])
-    obs_op = obs_op.restrict_time_domain(obs_op.time_axis[0], obs_op.time_axis[-end_window_offset])
-    groundtruth = groundtruth[:, :-end_window_offset]
 
     return groundtruth, obs_op, observations, model_error_distribs, m_dyn, initialization
 
