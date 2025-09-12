@@ -67,12 +67,12 @@ def allclose(x: Union[Tensor, TensorDict], y: Union[Tensor, TensorDict], **kwarg
 
 
 def weighted_sse(x: TensorDict, mu: TensorDict, sigma: TensorDict = None) -> Tensor:
-    """Compute weighted sum of squared error.
+    """Compute weighted sum of squared errors (x - mu) / sigma ** 2.
 
     Args:
-        x (State): system state variable(s)
-        mu (State): mean for each variable
-        sigma (State): variance for each variable
+        x (TensorDict): variable(s) for which to calculate the weighted sse
+        mu (TensorDict): target for x
+        sigma (TensorDict, optional): variance (or inverse weight) for each residual
     """
     wsse = TensorDict(batch_size=x.batch_size)
     nbatchdims = wsse.ndim

@@ -74,7 +74,7 @@ class WC4DVarLoss(_Loss):
         )
         # logp now has only a single singleton batch dimension
 
-        logp += self.obs_op.log_prob(self.x, self.observations)
+        logp = logp + self.obs_op.log_prob(self.x, self.observations)
         logp += self.alpha * self.model_error_distribs.log_prob(x1_pred.fields - x1.fields).sum(
             axis=1
         )  # sum over time axis
