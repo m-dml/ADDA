@@ -112,7 +112,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
         if isinstance(y, MaskedStateObservationSet):
             yhat = mask_state(x, self.mask)
             sigma = mask_state(self.sigma, self.mask)
-            logp = -weighted_sse(yhat, y.values, sigma)  # no batch dimensions
+            logp = -weighted_sse(yhat, y.values, sigma)
         elif isinstance(y, GriddedPointObservationSet):
             raise NotImplementedError
         else:

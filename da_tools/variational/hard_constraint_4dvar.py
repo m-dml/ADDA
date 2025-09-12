@@ -68,7 +68,7 @@ class HC4DVarLoss(_Loss):
         )
         # logp now has only a single singleton batch dimension
 
-        logp += self.obs_op.log_prob(x_all, self.observations)
+        logp = logp + self.obs_op.log_prob(x_all, self.observations)
 
         return -logp.mean(dim=0)  # mean over batch axis
 
