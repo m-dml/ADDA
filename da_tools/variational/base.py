@@ -1,4 +1,5 @@
 import math
+import warnings
 from typing import Callable, List, Tuple, Union
 
 import torch
@@ -29,32 +30,42 @@ def sliding_windows(
     t0 = observation_times[0]
     trange = observation_times[-1] - t0
     dt = observation_times.diff()
-    mdt = dt.mean()
+    mean_dt = dt.mean()
 
-    fixed_dt = torch.allclose(dt, mdt, atol=1e-6)
+    fixed_dt = torch.allclose(dt, mean_dt, atol=1e-6)
+    if observation_times.dtype is torch.float32:
+        warnings.warn(
+            "using float32 for observation times can lead to precision issues when checking for fixed dt in long "
+            "sequences. HINT: try generating and providing time tensor using double precision if shape missmatch "
+            "assertion presents."
+        )
     # try to do everything with integers if the shift and duration are multiples of a fixed dt
     if fixed_dt:
-        r = window_duration / dt[0]
+        r = (window_duration / mean_dt).item()
         s = r * shift_fraction
-        if abs(r - int(r)) < 1e-6 and abs(s - int(s)) < 1e-6:
-            r, s = int(r), int(s)
+        if abs(r - round(r)) < 1e-6 and abs(s - round(s)) < 1e-6:
+            r, s = round(r), round(s)
+            assert r > 0 and s > 0, "window duration and shift must remain positive after rounding"
             if discard_partial:
                 n_windows = (len(observation_times) - r) // s
             else:
                 n_windows = math.ceil(len(observation_times) / s)
             idx_ranges = [(n * s, min(n * s + r, len(observation_times))) for n in range(n_windows)]
             windows = [
-                (observation_times[s] - mdt / 2.0, observation_times[e - 1] + mdt / 2.0) for (s, e) in idx_ranges
+                (observation_times[s] - mean_dt / 2.0, observation_times[e - 1] + mean_dt / 2.0)
+                for (s, e) in idx_ranges
             ]
             return torch.tensor(windows), idx_ranges
 
     # time shift between consecutive windows
+    assert shift_fraction > 0 and window_duration > 0, "shift and window duration must be strictly positive"
+    assert shift_fraction <= 1, "shifts of more than one full window are not supported"
     shift = window_duration * shift_fraction if shift_fraction < 1.0 else window_duration
     if isinstance(window_duration, int) and shift % 1 == 0 and observation_times.dtype in (torch.int32, torch.int64):
         shift = int(shift)
 
     if discard_partial:
-        n_windows = int((trange - window_duration) // shift)
+        n_windows = int((trange - window_duration) // shift)  # round down
     else:
         n_windows = math.ceil(trange / shift)  # this doesn't do a window starting on the final obs. correct?
     windows = [(t0 + n * shift, t0 + n * shift + window_duration) for n in range(n_windows)]
@@ -133,6 +144,9 @@ def process_4dvar_inputs(
             observations.valid_time_interval[0] >= obs_op.time_axis[0]
             and observations.valid_time_interval[1] <= obs_op.time_axis[-1]
         ), "observations outside operator time range"
+    if isinstance(window_duration, Tensor):
+        assert window_duration.nelement() == 1, " window_duration should have a single value or be a float or int"
+        window_duration = window_duration.item()
 
     if window_duration is not None:
         windows, idx_ranges = sliding_windows(

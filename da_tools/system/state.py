@@ -23,7 +23,7 @@ class State(ABC):
             x (Union[Tensor, TensorDict]): Input data describing fields at each time point. If x is a tensor, it will be
              converted to a TensorDict with a single field "x"
             time_axis (Tensor, optional): Time values for each system state. Should match the second shared dimension of
-             x. If ommited, will be populated with floating point representations of integers starting at 0.
+             x. If ommited, will be populated with 64 bit signed integers starting at 0.
         """
         if isinstance(x, Tensor):
             assert x.ndim >= 2, "State tensor must have batch and time dimensions"

@@ -45,7 +45,7 @@ def generate_groundtruth(
 ):
     initial_state = torch.randn(1, n_variables)
     nb_steps_total = nb_steps + nb_steps_burnt
-    forecast_steps = torch.arange(0, nb_steps_total) * time_step
+    forecast_steps = torch.arange(0, nb_steps_total) * torch.tensor(time_step, dtype=torch.float64)
     time_series = forward_operator.integrate(time=forecast_steps, state=initial_state).squeeze()
     time_series = time_series[nb_steps_burnt:]
     return State(time_series.reshape(1, *time_series.shape), time_axis=forecast_steps[:nb_steps])
@@ -82,8 +82,12 @@ class TestVariational(TestCase):
         print(f"MSE of assimilated trajectory: {MSE}")
         self.assertTrue(MSE < 0.02, msg="The performance is worse than usual observed results.")
 
-    def test_slidingwindow(self, shift_fraction=0.4, discard_partial=False, window_duration_steps=200):
-        groundtruth, obs_op, observations, model_error_distribs, m_dyn, initialization = setup_task()
+    def test_slidingwindow(
+        self, shift_fraction=0.4, discard_partial=False, window_duration_steps=200, nb_steps=800, nb_steps_burnt=400
+    ):
+        groundtruth, obs_op, observations, model_error_distribs, m_dyn, initialization = setup_task(
+            nb_steps=nb_steps, nb_steps_burnt=nb_steps_burnt
+        )
 
         window_duration = window_duration_steps * (groundtruth.time_axis[1] - groundtruth.time_axis[0])
 

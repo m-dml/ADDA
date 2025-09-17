@@ -58,4 +58,8 @@ def optimize(
 
         optimizer.step(closure)
 
+        for param in inputs:
+            if torch.isnan(param).any():
+                raise ValueError("NaN encountered during optimization")
+
     return x
