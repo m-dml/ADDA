@@ -1,7 +1,7 @@
-from typing import Callable, Dict, List, Union
+from typing import Callable, Union
 
 import torch
-from da_tools.util.typing import ListOfStates, State
+from da_tools.system.state import State
 from tensordict import TensorDict
 from torch import Tensor
 
@@ -9,45 +9,45 @@ from torch import Tensor
 def rollout(
     m_dyn: Callable,
     output_times: Tensor,
-    x0: State,  # dictionary of tensors
-    extra_inputs: Union[List, Dict] = None,
-) -> ListOfStates:
+    x0: State,
+    dynamic_inputs: State = None,
+    static_inputs: State = None,
+) -> State:
     """Rollout a time-stepping function over a set of times.
 
     Args:
-        m_dyn (Callable): time stepping function with inputs x, t, dt, extra_inputs
-        x0 (State): initial state, generally a dict of tensors, each with a batch dimension
+        m_dyn (Callable): time stepping function with inputs x, dt, dynamic_inputs, static_inputs
+        x0 (State): initial state, a tensor or tensordict, with a batch dimension
         output_times (torch.Tensor): times relative to initialization to produce output. must be increasing.
                                     optionally includes 0.
-        extra_inputs (Union[List, Dict]): extra inputs (e.g. BCs, forcing) for each instance of calling the time
+        dynamic_inputs (State): extra inputs (e.g. BCs, forcing) for each instance of calling the time
+                                    stepping function.
+        static_inputs (State): extra inputs (e.g. bathymetry) for each instance of calling the time
                                     stepping function.
 
     Returns:
-        x (ListOfStates): list of states at each output time, including initial condition
+        x (State): states at each output time. First dimension is batch, second is time.
     """
-
-    output_ic = output_times[0] == 0.0
+    assert x0.fields.batch_size[1] == 1, "rollout supports batching, but requires a singleton time dimension"
+    t0 = x0.time_axis[0]
+    output_ic = output_times[0] == t0
     if not output_ic:
-        output_times = torch.cat((torch.zeros(1), output_times), dim=0)
+        output_times = torch.cat((torch.full((1,), t0), output_times), dim=0)
 
-    n_steps = len(output_times) - 1
     dt_all = torch.diff(output_times)
-    if extra_inputs is None or isinstance(extra_inputs, TensorDict):
-        extra_inputs = [extra_inputs for _ in range(n_steps)]
-    else:
-        assert len(extra_inputs) == n_steps, "list must have same length as number of time steps"
 
     x = x0
     x_all = [x0] if output_ic else []
-    for t_prev, dt, ei in zip(output_times[:-1], dt_all, extra_inputs):
-        x = m_dyn(x, t_prev, dt, ei)
-
+    for i, dt in enumerate(dt_all):
+        di = dynamic_inputs[:, i : i + 1] if dynamic_inputs is not None else None
+        x = m_dyn(x, dt, di, static_inputs)
         x_all.append(x)
 
-    return x_all
+    time_axis = output_times if output_ic else output_times[1:]
+    return State(torch.cat([x.fields for x in x_all], dim=1), time_axis=time_axis)
 
 
-def allclose(x: State, y: State, **kwargs) -> bool:
+def allclose(x: Union[Tensor, TensorDict], y: Union[Tensor, TensorDict], **kwargs) -> bool:
     """Wrapper on torch.allclose() to support TensorDict.
 
     Args:
@@ -58,6 +58,7 @@ def allclose(x: State, y: State, **kwargs) -> bool:
         bool: result
     """
     if isinstance(x, TensorDict):
+        assert x.keys() == y.keys(), "key mismatch"
         for k, v in x.items():
             if not torch.allclose(v, y[k], **kwargs):
                 return False
@@ -65,50 +66,38 @@ def allclose(x: State, y: State, **kwargs) -> bool:
     return torch.allclose(x, y, **kwargs)
 
 
-def mask_state(x: State, mask: State) -> State:
-    """Apply mask to the system state variable(s)
+def weighted_sse(x: TensorDict, mu: TensorDict, sigma: TensorDict = None) -> Tensor:
+    """Compute weighted sum of squared errors (x - mu) / sigma ** 2.
 
     Args:
-        x (State): system state variable(s)
-        mask (State): mask with boolean
+        x (TensorDict): variable(s) for which to calculate the weighted sse
+        mu (TensorDict): target for x
+        sigma (TensorDict, optional): variance (or inverse weight) for each residual
     """
-    if isinstance(x, Tensor):  # assumes one batch dimension, could be user-specified
-        assert isinstance(mask, Tensor)
-        if x.ndim == mask.ndim + 1:
-            mask = mask.unsqueeze(0).expand(x.shape[0], *mask.shape)  # unsqueeze unnecessary?
-        assert (
-            x.shape == mask.shape
-        ), "for tensor inputs x and mask must have the same shape, up to a batch dimension for x"
-        return x[mask]
-    elif isinstance(x, TensorDict):
-        assert isinstance(mask, TensorDict)
-        if x.ndim > 0 and mask.ndim == 0:
-            mask = mask.expand(x.shape)
-        assert x.shape == mask.shape
-        x_masked = TensorDict()
-        for key, v in x.items():
-            assert isinstance(v, Tensor)
-            x_masked[key] = mask_state(v, mask[key])
-        return x_masked
-    else:
-        raise ValueError("x and mask must be a tensor or tensordict")
+    wsse = TensorDict(batch_size=x.batch_size)
+    nbatchdims = wsse.ndim
+    z = x - mu if sigma is None else (x - mu) / sigma
+    zsq = z * z
+    wsse = torch.zeros(x.batch_size)
+    for k, v in z.items():
+        dims = tuple(range(nbatchdims, v.ndim))
+        wsse += zsq[k].sum(dim=dims)
+    return wsse
 
 
-def weighted_mse(x: State, mu: State, sigma: State) -> State:
-    """Compute weighted mean squared error.
+def same_shape(x1: TensorDict, x2: TensorDict):
+    """Check whether two TensorDicts have the same dimensions.
 
     Args:
-        x (State): system state variable(s)
-        mu (State): mean pear each variable
-        sigma (State): variance pear each variable
+        x1: first TD
+        x2: second TD
+
+    Returns:
+        is_same (bool): True if the TDs the same batch/spatial dimensions (for all keys as needed).
     """
-    if isinstance(x, Tensor):
-        assert isinstance(mu, Tensor)
-        return (((x - mu) / sigma) ** 2).mean()
-    elif isinstance(x, TensorDict):
-        wmse = 0.0
-        for key in x.keys():
-            wmse += (((x[key] - mu[key]) / sigma[key]) ** 2).mean()
-        return wmse
-    else:
-        raise ValueError("x, mu and sigma must be a tensor or tensordict")
+    if x1.shape != x2.shape or x1.keys() != x2.keys():
+        return False
+    for k in x1.keys():
+        if x1[k].shape != x2[k].shape:
+            return False
+    return True

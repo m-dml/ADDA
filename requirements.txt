@@ -1,14 +1,11 @@
 tensorboard
-hydra-core>=1.3
 rich
 coverage
 pylint
 setuptools_scm
 torch-tb-profiler
-hydra-colorlog
-hydra-submitit-launcher
 pytorch-lightning
-tensordict-nightly
+tensordict
 pytest
 pytest-cov
 torchmetrics
@@ -16,6 +13,7 @@ torchvision
 gitpython
 black
 h5py
+git+https://codebase.helmholtz.cloud/m-dml/mdml-sim@main
 
 sphinx<7.0.0
 sphinx-autoapi

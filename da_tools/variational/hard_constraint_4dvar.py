@@ -1,99 +1,149 @@
-from functools import partial
-from typing import Callable, List, Type, Union
+from typing import Callable, Type
 
 import torch
-from da_tools.probability.distributions import StateDistribution
+from da_tools.observation.data import ObservationSet
+from da_tools.observation.operators import ObservationOperator
+from da_tools.probability.distributions import Distribution
+from da_tools.system.state import State
 from da_tools.util.optimization import optimize
 from da_tools.util.state_space import rollout
-from da_tools.util.typing import State
+from da_tools.util.typing import ListOfStates
+from da_tools.variational.base import process_4dvar_inputs, sliding_window_4dvar
 from tensordict import TensorDict
 from torch import Tensor
+from torch.nn.modules.loss import _Loss
 from torch.optim.optimizer import Optimizer
 
 
-def loss_hc4dvar(
-    rollout_func: Callable,
-    observations: List,
-    obs_operators: List,
-    x0: State,
-    prior: StateDistribution = None,
-):
-    """Hard constraint 4DVAR objective function.
+class HC4DVarLoss(_Loss):
+    """Loss function class for hard-constraint 4dvar."""
 
-    Args:
-        x0 (State): initial state
-        rollout_func (Callable): callable that computes rollout
-        observations (List): observations for each time point
-        obs_operators (List[ObservationOperator]): observation operators for each time point
-        prior (StateDistribution): torch distribution or None
+    def __init__(
+        self,
+        m_dyn: Callable,
+        observations: ObservationSet,
+        obs_op: ObservationOperator,
+        dynamic_inputs: State = None,
+        static_inputs: State = None,
+        background_prior: Distribution = None,
+    ):
+        """Initialize loss.
 
-    Returns:
-        loss (float): negative log likelihood or negative of un-normalized log posterior
-    """
-    x_all = rollout_func(x0)
+        Args:
+            m_dyn (Callable): function that takes 4 inputs: x, dt, dynamic_inputs, static_inputs. All inputs are State
+            objects except dt, which can be a float or Tensor. In general, this will be a user-supplied function that
+            describes the known dynamics of a state space model.
+            observations (ObservationSet): set of observations to be assimilated.
+            obs_op (ObservationOperator): observation operator used to map between system states and observations
+            dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
+            static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
+            background_prior (StateDistribution): prior distribution on initial state. Default None.
+        """
+        super().__init__()
+        self.m_dyn, self.observations, self.obs_op, self.dynamic_inputs, self.static_inputs, self.background_prior = (
+            m_dyn,
+            observations,
+            obs_op,
+            dynamic_inputs,
+            static_inputs,
+            background_prior,
+        )
+        self.x0 = State(TensorDict(batch_size=(1, 1)), time_axis=obs_op.time_axis[0:1])
 
-    logp = 0.0 if prior is None else prior.log_prob(x0)
-    for x, obs, obs_op in zip(x_all, observations, obs_operators):
-        logp += obs_op.log_prob(x, obs)
+    def forward(self, fields: TensorDict) -> Tensor:
+        """Compute loss function.
 
-    return -logp
+        Args:
+            fields (TensorDict): variable fields for initial system state
+
+        Returns:
+            Tensor: loss value, summed over fields and all dimensions, and averaged over the batch
+        """
+        self.x0.fields = fields
+        x_all = rollout(self.m_dyn, self.obs_op.time_axis, self.x0, self.dynamic_inputs, self.static_inputs)
+        logp = (
+            Tensor([0.0])
+            if self.background_prior is None
+            else self.background_prior.log_prob(self.x0.fields).squeeze(1)
+        )
+        # logp now has only a single singleton batch dimension
+
+        logp = logp + self.obs_op.log_prob(x_all, self.observations)
+
+        return -logp.mean(dim=0)  # mean over batch axis
 
 
 def hc4dvar_single_window(
     m_dyn: Callable,
-    observations: State,  # array or less
-    obs_operators: List,
-    x0_init: State = None,
-    output_times: Tensor = None,
-    extra_inputs: Union[List, TensorDict] = None,
-    prior: StateDistribution = None,
+    observations: ObservationSet,
+    obs_op: ObservationOperator,
+    x_init: State = None,
+    dynamic_inputs: State = None,
+    static_inputs: State = None,
+    background_prior: Distribution = None,
     optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
     n_steps: int = 10,
     verbose: bool = False,
+    check_inputs: bool = True,
 ) -> State:
     """Hard constraint 4DVAR for a single window of observations.
 
     Args:
-        m_dyn (Callable): time stepping operator, taking inputs x, t, dt, extra_inputs
-        observations (State): list of observations at each time point
-        obs_operators (List[ObservationOperator]): list of observation operators at each time point
-        x0_init (State): first guess of initial state. uses prior mean if None
-        output_times (torch.Tensor): list of times to compute rollout
-        extra_inputs (Union[List, TensorDict]): extra inputs for rollout (e.g. forcing or BCs)
-        prior (StateDistribution): prior distribution in initial state
-        optimizer_class: class of a pytorch optimizer
+        m_dyn: time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
+        oobservations (ObservatationSet): set of observations to be assimilated.
+        obs_op (ObservationOperator): observation operator used to map between system states and observations
+        x_init (State): first guess of initial state for the first window. uses background prior mean if None.
+          Should have a leading time dimension of length 1.
+        dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
+        static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
+        background_prior (StateDistribution): prior distribution on initial state
+        optimizer_class: class of a pytorch optimizer, default is LBFGS
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
         n_steps (int): the number of optimization steps
         verbose (bool): if True, print loss at each iteration. default is False
+        check_inputs: if False, input checking is skipped
+
     Returns:
         x0 (State): optimized initial state
     """
-    if output_times is None:
-        output_times = torch.arange(len(observations))
-    if extra_inputs is None:
-        extra_inputs = [TensorDict() for _ in output_times[:-1]]
-    elif isinstance(extra_inputs, TensorDict):
-        extra_inputs = [extra_inputs for _ in output_times]
-    else:
-        raise TypeError("extra_inputs must be a TensorDict or list of TensorDicts")
-    optimizer_pars = dict() if optimizer_pars is None else optimizer_pars
+    if check_inputs:
+        dynamic_inputs, static_inputs, x_init, _, _, _ = process_4dvar_inputs(
+            obs_op,
+            dynamic_inputs,
+            static_inputs,
+            x_init=x_init,
+            background_prior=background_prior,
+            observations=observations,
+        )
 
-    if x0_init is None:
-        if prior is not None:
-            x0_init = prior.mean.unsqueeze(0)  # add batch dimension to prior mean
-        else:
-            raise ValueError("prior or x0_init must be specified")
-    x0 = x0_init.clone().requires_grad_(True)
+    loss = HC4DVarLoss(m_dyn, observations, obs_op, background_prior=background_prior)  # instantiate loss
 
-    if "n_steps" in optimizer_pars:
-        n_steps = optimizer_pars["n_steps"]
-        del optimizer_pars["n_steps"]
+    fields = optimize(loss, x_init.fields, optimizer_class, optimizer_pars, n_steps, verbose=verbose)
+    return State(fields, time_axis=x_init.time_axis)
 
-    rollout_func = partial(rollout, m_dyn, output_times, extra_inputs=extra_inputs)
 
-    loss = partial(loss_hc4dvar, rollout_func, observations, obs_operators, prior=prior)  # function of x0 only
+def hc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
+    """Hard constraint 4DVAR for overlapping windows of observations.
 
-    x0 = optimize(loss, x0, optimizer_class, optimizer_pars, n_steps, verbose=verbose)
+    Args:
+        m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
+        observations (ObservatationSet): set of observations to be assimilated.
+        obs_op (ObservationOperator): observation operator used to map between system states and observations
+        window_duration (Union[float, int]): window length in time units
+        shift_fraction (float, optional): shift as fraction of window. Defaults to 0.25.
+        discard_partial (bool, optional): Drop windows extending beyond last obs, default False.
+        x_init (State, optional): first guess of initial state. Uses prior mean if None.
+          Should have leading batch, then time dimension of length 1
+        dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
+        static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
+        background_prior (StateDistribution, optional): background prior for first window. Defaults to None.
+        optimizer_class: class of a pytorch optimizer, default is LBFGS
+        optimizer_pars (dict): parameters for optimizer (learning rate etc.)
+        n_steps (int): the number of optimization steps
+        verbose (bool): if True, print loss at each iteration. default is False
 
-    return x0
+    Returns:
+        ListOfStates: initial state for each assimilation window
+    """
+    return sliding_window_4dvar(hc4dvar_single_window, *args, **kwargs)

@@ -2,32 +2,92 @@ from abc import ABC, abstractmethod
 from typing import Dict, List, Tuple, Union
 
 import torch
-from da_tools.util.state_space import mask_state, weighted_mse
-from da_tools.util.typing import State
+from da_tools.observation.data import (
+    FullStateObservationSet,
+    GriddedPointObservationSet,
+    MaskedStateObservationSet,
+    ObservationSet,
+)
+from da_tools.system.state import State
+from da_tools.util.mask import mask_like, mask_state
+from da_tools.util.state_space import same_shape, weighted_sse
 from tensordict import TensorDict
+from torch import full_like, Tensor
 
 
 class ObservationOperator(ABC):
     """Base class for all observation operators."""
 
     @abstractmethod
-    def log_prob(self, x: State, y: State) -> float:
+    def log_prob(self, x: State, y: ObservationSet) -> float:
         """Compute log likelihood probability.
 
         Args:
             x (State): current state
-            y (State): current observed state
+            y (ObservationSet): current observed state
         """
         raise NotImplementedError
 
     @abstractmethod
-    def sample(self, x: State) -> State:
+    def sample(self, x: State) -> ObservationSet:
         """Sample observations given a state.
 
         Args:
             x (State): current state
         """
         raise NotImplementedError
+
+    @abstractmethod
+    def restrict_time_domain(self, tmin: float, tmax: float):
+        """Returns a new operator with a restricted time axis.
+
+        Args:
+            tmin (float): beginning of new time domain
+            tmax (float): end of new time domain
+        """
+        raise NotImplementedError
+
+
+class IidGaussianObsOp(ObservationOperator):
+    """Unmasked Identity Gaussian observation operator."""
+
+    def __init__(self, sigma: State):
+        """Args:
+        sigma (State): variance per each variable
+        """
+        self.sigma, self.time_axis = sigma, sigma.time_axis
+
+    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> Tensor:
+        """Compute log likelihood probability.
+
+        Args:
+            x (State): current system state variables
+            y (ObservationSet): current observed system state
+            normalized (bool): whether to normalize log probability
+        """
+        assert isinstance(y, FullStateObservationSet), "invalid ObservationSet class"
+        logp = -weighted_sse(x.fields, y.values, self.sigma)
+        if normalized:
+            raise NotImplementedError
+        return logp.sum(dim=1)  # sum over time axis
+
+    def sample(self, x: State) -> State:
+        """Sample observations given a state.
+
+        Args:
+            x (State): current system state variables
+        """
+        fields = x.fields + torch.randn_like(x.fields) * self.sigma.fields
+        return FullStateObservationSet(State(fields, time_axis=x.time_axis))
+
+    def restrict_time_domain(self, tmin: float, tmax: float):
+        """Returns a new operator with a restricted time axis.
+
+        Args:
+            tmin (float): beginning of new time domain
+            tmax (float): end of new time domain
+        """
+        return IidGaussianObsOp(self.sigma.restrict_time_domain(tmin, tmax))
 
 
 class SparseMatrixObsOp(ObservationOperator):
@@ -70,9 +130,8 @@ class MaskedIidGaussianObsOp(ObservationOperator):
         sigma (State): varience per each variable
     """
 
-    def __init__(self, mask: State, sigma: State):
-        super(MaskedIidGaussianObsOp, self).__init__()
-        self.mask, self.sigma = mask, sigma
+    def __init__(self, mask: State, sigma: State, sample_points: bool = False):
+        self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
 
     def log_prob(self, x: State, y: State, normalized: bool = False) -> float:
         """Compute log likelihood probability.
@@ -82,110 +141,132 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             y (State): current observed system state
             normalized (bool): whether to normalize log probability
         """
-        yhat = mask_state(x, self.mask)
-        logp = -weighted_mse(y, yhat, self.sigma)
+        if isinstance(y, MaskedStateObservationSet):
+            yhat = mask_state(x, self.mask)
+            sigma = mask_state(self.sigma, self.mask)
+            logp = -weighted_sse(yhat, y.values, sigma)
+        elif isinstance(y, GriddedPointObservationSet):
+            raise NotImplementedError
+        else:
+            raise TypeError("invalid ObservationSet class")
+
         if normalized:
             raise NotImplementedError
         return logp
 
-    def sample(self, x: State) -> State:
+    def sample(self, x: State, sample_points: bool = None) -> State:
         """Sample observations given a state.
 
         Args:
             x (State): current system state variables
         """
-        y_mean = mask_state(x, self.mask)
-        return y_mean + torch.ones_like(y_mean) * self.sigma
+        sample_points = self.sample_points if sample_points is None else sample_points
+        if sample_points:  # return a GriddedPointObservationSet, more compact for sparse observations
+            raise NotImplementedError
+        else:
+            fields = x.fields + torch.randn_like(x.fields) * self.sigma.fields
+            return MaskedStateObservationSet(State(fields, time_axis=x.time_axis), self.mask)
+
+    def restrict_time_domain(self, tmin: float, tmax: float):
+        """Returns a new operator with a restricted time axis.
+
+        Args:
+            tmin (float): beginning of new time domain
+            tmax (float): end of new time domain
+        """
+        return MaskedIidGaussianObsOp(
+            self.mask.restrict_time_domain(tmin, tmax),
+            self.sigma.restrict_time_domain(tmin, tmax),
+            sample_points=self.sample_points,
+        )
 
 
-def generate_mask(
-    shape: Union[TensorDict, torch.Size, List, Tuple],
-    p_obs: Union[float, torch.Tensor, TensorDict],
-    constant_obs_count: bool = True,
-) -> State:
-    if isinstance(shape, TensorDict) or isinstance(shape, Dict):
-        mask = TensorDict()
-        for field, s in shape.items():
-            mask[field] = generate_mask(torch.Size(s), p_obs[field], constant_obs_count=constant_obs_count)
-        return mask
-    assert (
-        isinstance(shape, List) or isinstance(shape, torch.Size) or isinstance(shape, Tuple)
-    ), "invalid input type for shape argument"
+def expand_sigma(sigma: Union[float, Tensor, dict, TensorDict], state_shape: Union[torch.Size, List, Tuple, Dict]):
+    """Expand inputs to match a TensorDict.
 
-    if constant_obs_count:
-        field_dim = int(torch.prod(torch.tensor(list(shape), dtype=torch.int)))
-        n_obs = int(p_obs * field_dim)
-        mask = torch.zeros(field_dim, dtype=bool)
-        mask[:n_obs] = True
-        mask = mask[torch.randperm(field_dim)].reshape(shape)
+    Args:
+        sigma (Union[float, torch.Tensor, TensorDict]): _description_
+        state_shape (Union[torch.Size, List, Tuple, Dict]): _description_
+
+    Returns:
+        TensorDict: Expanded values.
+    """
+    if isinstance(sigma, float):
+        if isinstance(state_shape, dict):
+            sigma_td = TensorDict()
+            for k, s in state_shape.items():
+                sigma_td[k] = torch.full(state_shape[k], sigma)
+            sigma = sigma_td
+        else:
+            sigma = torch.full(state_shape, sigma)
+    elif isinstance(sigma, dict):
+        sigma_td = TensorDict()
+        for k, s in state_shape.items():
+            sigma_td[k] = torch.full(state_shape[k], sigma[k])
+        sigma = sigma_td
+    return sigma
+
+
+def random_sparse_noisy_obs(
+    x: Union[State, Tensor],
+    obs_noise_sd: Union[State, Tensor, float, int, Dict],
+    p_obs: Union[Tensor, float, Dict],
+    time_axis=None,
+    **kwargs,
+) -> Tuple:
+    """Generate sparse and noisy observations from system state sequence.
+
+    Args:
+        x (Union[State, Tensor]): a complete state sequence
+        obs_noise_sd (Union[State, Tensor, float, int, Dict]): standard deviation of the observation noise
+        p_obs (Union[Tensor, float, Dict]): proportion of observed variables
+        time_axis (_type_, optional): time axis associated to the state sequence. Defaults to None.
+        contant_obs_count_per_step: if this is true, enforces that the number of observed variables remains the same
+          for each time step. Assumes first axis is time. Defaults to True.
+        constant_obs_count: if this is true, the total number of observed variables is calculated deterministically.
+          It can still vary for each time step. Applied only if constant_obs_per_step is False. Defaults to True.
+
+    Returns:
+        x: input state sequence, converted to State class
+        obs_op: observation operator
+        obs: observations
+    """
+    if isinstance(obs_noise_sd, int):
+        obs_noise_sd = float(obs_noise_sd)
+    if isinstance(p_obs, int):
+        p_obs = float(p_obs)
+    if isinstance(x, Tensor):
+        if isinstance(obs_noise_sd, float):
+            obs_noise_sd = full_like(x, obs_noise_sd)
+        assert isinstance(obs_noise_sd, Tensor), "sigma must be tensor or float when x is tensor"
+        assert isinstance(p_obs, float), "p_obs must be float when x is tensor"
+        x, obs_noise_sd = State(x, time_axis=time_axis), State(obs_noise_sd, time_axis=time_axis)
+        p_obs = dict(x=p_obs)
+    elif isinstance(x, State):
+        assert time_axis is None, "time_axis cannot be specified when x is a State"
+        if isinstance(obs_noise_sd, float) or isinstance(obs_noise_sd, dict):
+            obs_noise_sd = x.detach().clone().fill_(obs_noise_sd)
+        else:
+            assert isinstance(obs_noise_sd, State), "sigma must be float, dict or State when x is a State"
+            assert same_shape(
+                x, obs_noise_sd
+            ), f"shape mismatch: got x.shape={x.shape} and obs_noise_sd.shape={obs_noise_sd.shape}"
+            assert torch.all(
+                x.time_axis == obs_noise_sd.time_axis
+            ), f"time axis mismatch: got x.time_axis={x.time_axis} and obs_noise_sd.time_axis={obs_noise_sd.time_axis}"
+        if isinstance(p_obs, float) or isinstance(p_obs, Tensor):
+            p_obs_dict = dict()
+            for key in x.fields.keys():
+                p_obs_dict[key] = p_obs
+            p_obs = p_obs_dict
     else:
-        mask = torch.rand(shape) < p_obs
-    return mask
+        raise TypeError(f"Invalid type for x: {type(x)}")
+    # x and sigma are now both of type State, p_obs is a dict
 
+    mask = mask_like(x, p_obs, **kwargs)
 
-def RandomMaskedIidGaussianObsOp(
-    state_shape: Union[TensorDict, torch.Size, List, Tuple],
-    sigma: Union[float, torch.Tensor, TensorDict],
-    p_obs: Union[float, torch.Tensor, TensorDict],
-    constant_obs_count: bool = True,
-) -> MaskedIidGaussianObsOp:
-    """Generate a random masked iid Gaussian observation operator.
+    obs_op = MaskedIidGaussianObsOp(mask, obs_noise_sd)
 
-    Args:
-        state_shape (Union[TensorDict, torch.Size, List, Tuple]): size of each tensor in the state space
-        sigma (Union[float, torch.Tensor, TensorDict],): noise s.d. for each tensor in the state space
-        p_obs (Union[float, torch.Tensor, TensorDict],): observation probability for each tensor in the state space
-        constant_obs_count (bool): whether to keep the number of observations constant over time
+    obs = obs_op.sample(x)
 
-    Returns:
-        obs_op (MaskedIidGaussianObsOp): Observation operator with the desired random masking and noise
-    """
-    mask = generate_mask(state_shape, p_obs, constant_obs_count=constant_obs_count)
-    return MaskedIidGaussianObsOp(mask, sigma)
-
-
-def RandomMaskedSparseMatrixObsOp(
-    state_shape: Union[TensorDict, torch.Size, List, Tuple],
-    sigma: Union[float, torch.Tensor, TensorDict],
-    p_obs: Union[float, torch.Tensor, TensorDict],
-    constant_obs_count: bool = True,
-) -> SparseMatrixObsOp:
-    """Generate a random masked sparse matrix observation operator.
-
-    Args:
-        state_shape (Union[TensorDict, torch.Size, List, Tuple]): size of each tensor in the state space
-        sigma (Union[float, torch.Tensor, TensorDict],): noise s.d. for each tensor in the state space
-        p_obs (Union[float, torch.Tensor, TensorDict],): observation probability for each tensor in the state space
-        constant_obs_count (bool): whether to keep the number of observations constant over time
-
-    Returns:
-        obs_op (SparseMatrixObsOp): Observation operator with the desired random masking and noise
-    """
-    mask = generate_mask(state_shape, p_obs, constant_obs_count=constant_obs_count)
-    H_sparse_combined, _, _, _ = generate_H_from_mask(mask)
-    return SparseMatrixObsOp(H_sparse_combined, sigma)
-
-# write a function to generate the observation operator from the mask
-def generate_H_from_mask(mask):
-    mask_indices = []
-    H = []
-    num_channel = mask.shape[1]
-    Nx = mask.shape[2]
-    Ny = mask.shape[3]
-    for c in range(num_channel):
-        indices = torch.nonzero(mask[:, c, ...] == 1, as_tuple=False)
-        mask_indices.append(indices)
-        H_channel = torch.zeros(len(indices), Nx * Ny)
-        H_channel[torch.arange(len(indices)), indices[:, 0] * Ny + indices[:, 1]] = 1
-        H.append(H_channel)
-    
-    H_sparse = [H_channel.to_sparse() for H_channel in H]
-    total_obs = sum(H_channel._nnz() for H_channel in H_sparse)  # total number of observations
-    row_indices_combined_sparse = torch.arange(total_obs).reshape(1, -1)
-    col_indices_combined_sparse = torch.cat([H_channel.indices()[1, :] + c * Nx * Ny for c, H_channel in enumerate(H_sparse)], dim=0).reshape(1, -1)
-    indices_combined_sparse = torch.cat((row_indices_combined_sparse, col_indices_combined_sparse), dim=0)
-    values_combined_sparse = torch.ones(total_obs).float()
-
-    H_sparse_combined = torch.sparse_coo_tensor(indices_combined_sparse, values_combined_sparse, (total_obs, num_channel * Nx * Ny))
-
-    return H_sparse_combined
+    return x, obs_op, obs
