@@ -63,6 +63,7 @@ class EnKF:
         self.ensemble = forecasted_ensemble
         return torch.stack(self.ensemble)
     
+    @staticmethod
     def compute_kalman_gain(x, H, R, no_B=True, no_inverse=True):
         ensemble_size, state_dim = x.shape
         xp = x - x.mean(axis=0).reshape(1, state_dim)
@@ -90,17 +91,25 @@ class EnKF:
 
         return K
 
-    def analysis_step(self, H, observations, R):
+    def analysis_step(self, H, observations, R, time_step_idx):
         """
         Perform the analysis (update) step using observations.
         
         Args:
             H (torch.Tensor): Observation matrix (n_obs x n_variables)
-            observations (torch.Tensor): Observation vector (n_obs,)
+            observations (MaskedStateObservationSet): Observation object with state and mask
             R (torch.Tensor): Observation error covariance matrix (n_obs x n_obs)
+            time_step_idx (int): Current time step index
         """
         if H.shape[0] == 0:  # No observations available
             return torch.stack(self.ensemble)
+        
+        # Extract observations from MaskedStateObservationSet
+        # Get the mask for this time step
+        mask_t = observations.mask.fields['x'][0, time_step_idx, :]  # shape: (n_variables,)
+        
+        # Extract observed values where mask is True
+        obs_data = observations.state.fields['x'][0, time_step_idx, mask_t]  # shape: (n_obs,)
         
         # Convert ensemble to matrix form
         X = torch.stack(self.ensemble)  # Shape: (n_ensemble, n_variables)
@@ -113,7 +122,7 @@ class EnKF:
         for i in range(self.n_ensemble):
             # Generate perturbed observations
             obs_noise = torch.normal(mean=0.0, std=torch.sqrt(torch.diag(R)))
-            y_pert = observations + obs_noise
+            y_pert = obs_data + obs_noise
             
             # Compute innovation
             innovation = y_pert - H @ self.ensemble[i]  # Shape: (n_obs,)
@@ -125,13 +134,13 @@ class EnKF:
         self.ensemble = updated_ensemble
         return torch.stack(self.ensemble)
     
-    def assimilate(self, H_list, observations_list, R_list, time_steps, dt):
+    def assimilate(self, H_list, observations, R_list, time_steps, dt):
         """
         Main EnKF assimilation loop.
         
         Args:
             H_list (list): List of observation matrices for each time step
-            observations_list (list): List of observations for each time step
+            observations (MaskedStateObservationSet): Observation object with state and mask
             R_list (list): List of observation error covariance matrices
             time_steps (int): Number of assimilation time steps
             dt (float): Time step size
@@ -156,8 +165,16 @@ class EnKF:
                 self.forecast_step(dt, t * dt)
             
             # Analysis step (if observations are available)
-            if len(H_list[t]) > 0 and len(observations_list[t]) > 0:
-                self.analysis_step(H_list[t], observations_list[t], R_list[t])
+            if len(H_list[t]) > 0:
+                # Create appropriate R matrix for this time step
+                n_obs_t = H_list[t].shape[0]
+                if len(R_list) > t and R_list[t].shape[0] == n_obs_t:
+                    R_t = R_list[t]
+                else:
+                    # Default diagonal R matrix
+                    R_t = torch.eye(n_obs_t) * (noise_amplitude ** 2)
+                
+                self.analysis_step(H_list[t], observations, R_t, t)
             
             # Store results
             current_ensemble = torch.stack(self.ensemble)
@@ -185,7 +202,7 @@ class EnKF:
         }
 
 # Example usage function
-def run_enkf_lorenz96(true_initial_state, observations, obs_op, H, R, 
+def enkf(true_initial_state, observations, obs_op, H, R, 
                       forward_operator, time_step, n_ensemble=10):
     """
     Run EnKF on Lorenz-96 system.
