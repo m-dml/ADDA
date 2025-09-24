@@ -92,6 +92,7 @@ class IidGaussianObsOp(ObservationOperator):
 
 class SparseMatrixObsOp(ObservationOperator):
     """Sparse matrix observation operator.
+
     Args:
         H (torch.Tensor): sparse matrix
         sigma (State): varience per each variable
@@ -121,6 +122,7 @@ class SparseMatrixObsOp(ObservationOperator):
         """
         y_mean = self.H @ x
         return y_mean + torch.ones_like(y_mean) * self.sigma
+
 
 class MaskedIidGaussianObsOp(ObservationOperator):
     """Masked Identity Gaussian observation operator.
