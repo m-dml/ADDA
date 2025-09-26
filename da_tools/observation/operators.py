@@ -90,6 +90,43 @@ class IidGaussianObsOp(ObservationOperator):
         return IidGaussianObsOp(self.sigma.restrict_time_domain(tmin, tmax))
 
 
+<<<<<<< HEAD
+=======
+class SparseMatrixObsOp(ObservationOperator):
+    """Sparse matrix observation operator.
+
+    Args:
+        H (torch.Tensor): sparse matrix
+        sigma (State): varience per each variable
+    """
+
+    def __init__(self, H: torch.Tensor, sigma: State):
+        super(SparseMatrixObsOp, self).__init__()
+        self.H = H
+        self.sigma = sigma
+
+    def log_prob(self, x: State, y: State) -> float:
+        """Compute log likelihood probability.
+
+        Args:
+            x (State): current state
+            y (State): current observed state
+        """
+        yhat = self.H @ x
+        logp = -weighted_mse(y, yhat, self.sigma)
+        return logp
+
+    def sample(self, x: State) -> State:
+        """Sample observations given a state.
+
+        Args:
+            x (State): current state
+        """
+        y_mean = self.H @ x
+        return y_mean + torch.ones_like(y_mean) * self.sigma
+
+
+>>>>>>> 49dc90c9d802e6bfef462be42c9f286cb5da2c7a
 class MaskedIidGaussianObsOp(ObservationOperator):
     """Masked Identity Gaussian observation operator.
 

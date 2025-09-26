@@ -2,6 +2,7 @@ import torch
 from da_tools.system.state import State
 from tensordict import TensorDict
 
+
 class EnKF:
     """Ensemble Kalman Filter implementation for data assimilation."""
 
