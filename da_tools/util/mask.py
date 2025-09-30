@@ -19,6 +19,19 @@ def mask_state(x: State, mask: State) -> TensorDict:
     return x_masked
 
 
+def mask_state_ensemble(x: State, mask: State) -> TensorDict:
+    """Apply mask to the system state variable(s) x corresponding to an ensemble.
+
+    Args:
+        x (State): ensemble of system state, with batch dimensions (n_members, time)
+        mask (State): mask with boolean values, with batch dimensions (1, time)
+    """
+    x_masked = TensorDict(batch_size=(x.fields.batch_size[0]))
+    for key, v in x.fields.items():
+        x_masked[key] = v[:, mask.fields[key][0]]
+    return x_masked
+
+
 def mask_like(
     x: State,
     p_obs: Dict,

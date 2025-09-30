@@ -167,9 +167,8 @@ def process_4dvar_inputs(
         background_prior.sigma = impose_batch_size(background_prior.sigma, (1, 1))
 
     if x_init is not None:
-        assert x_init.fields.shape[0] == 1, "batching is not supported for classical 4dvar"
         if background_prior is not None:
-            assert same_shape(x_init.fields[:1, :1], background_prior.mean), "size mismsatch"
+            assert same_shape(x_init.fields[:1, :1], background_prior.mean), "size mismatch"
         if is_weak:
             assert x_init.fields.shape[1] == ntimepoints_init, "sequence length mismatch"
         else:
