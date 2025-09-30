@@ -6,18 +6,6 @@ from tensordict import TensorDict
 from torch import Tensor
 
 
-def abs_tensordict(x: TensorDict):
-    """Creates a TensorDict where all values are abs of x.
-
-    Args:
-        x (TensorDict): input TensorDict
-    """
-    x_abs = x.copy()
-    for field in x.keys():
-        x_abs[field] = torch.abs(x[field])
-    return x_abs
-
-
 def rollout(
     m_dyn: Callable,
     output_times: Tensor,
@@ -95,38 +83,6 @@ def weighted_sse(x: TensorDict, mu: TensorDict, sigma: TensorDict = None) -> Ten
         dims = tuple(range(nbatchdims, v.ndim))
         wsse += zsq[k].sum(dim=dims)
     return wsse
-
-
-def ensemble_CRPS(x: TensorDict, y: TensorDict, sigma: TensorDict = None) -> Tensor:
-    """Compute continuous ranked probability score (CRPS) of an ensemble of predictions x with regards to a groundtruth
-    y.
-
-    Args:
-        x (TensorDict): ensemble of predictions. Its fields are of shape (Members, *)
-        y (TensorDict): groundtruths. Its fields are of shape (*), expecting to match the dimensions of x.
-    """
-    crps = TensorDict(batch_size=y.batch_size)
-    nbatchdims = crps.ndim
-
-    first_term = (
-        torch.mean((x - y.expand_as(x)).abs()) if sigma is None else torch.mean((x - y.expand_as(x)).abs() / sigma)
-    )
-
-    second_term = 0
-    for member in range(x.shape[0]):
-        temp = (
-            torch.mean(torch.abs(x[member] - x))
-            if sigma is None
-            else torch.mean((x[member].expand_as(x) - x).abs() / sigma)
-        )
-        second_term += temp
-    second_term = second_term / (2 * x.shape[0])
-    crps_dict = first_term - second_term
-    crps = torch.zeros(y.batch_size)
-    for k, v in crps_dict.items():
-        dims = tuple(range(nbatchdims, v.ndim))
-        crps += crps_dict[k].sum(dim=dims)
-    return crps
 
 
 def same_shape(x1: TensorDict, x2: TensorDict):

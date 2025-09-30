@@ -9,10 +9,10 @@ from da_tools.observation.data import (
     ObservationSet,
 )
 from da_tools.system.state import State
-from da_tools.util.mask import mask_like, mask_state, mask_state_ensemble
-from da_tools.util.state_space import ensemble_CRPS, same_shape, weighted_sse
+from da_tools.util.mask import mask_like, mask_state
+from da_tools.util.state_space import same_shape, weighted_sse
 from tensordict import TensorDict
-from torch import Tensor
+from torch import full_like, Tensor
 
 
 class ObservationOperator(ABC):
@@ -101,12 +101,12 @@ class MaskedIidGaussianObsOp(ObservationOperator):
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
         self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
+    def log_prob(self, x: State, y: State, normalized: bool = False) -> float:
         """Compute log likelihood probability.
 
         Args:
-            x (State): current system state variables
-            y (ObservationSet): current set of observations
+            x (State): curren system state variables
+            y (State): current observed system state
             normalized (bool): whether to normalize log probability
         """
         if isinstance(y, MaskedStateObservationSet):
@@ -143,70 +143,6 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             tmax (float): end of new time domain
         """
         return MaskedIidGaussianObsOp(
-            self.mask.restrict_time_domain(tmin, tmax),
-            self.sigma.restrict_time_domain(tmin, tmax),
-            sample_points=self.sample_points,
-        )
-
-
-class MaskedCRPSObsOp(ObservationOperator):
-    """Masked Identity CRPS observation operator.
-
-    Args:
-        mask (State): mask fields per each variable
-        sigma (State): variance per each variable
-    """
-
-    def __init__(self, mask: State, sigma: State, sample_points: bool = False):
-        self.mask, self.sample_points, self.time_axis = mask, sample_points, mask.time_axis
-        if isinstance(sigma, float):
-            sigma = torch.full_like(mask.fields["x"], sigma)
-            sigma = State(sigma, time_axis=self.time_axis)
-        self.sigma = sigma
-
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
-        """Importantly, this is not a true log-likelihood, but instead a proper metric: the CRPS. We use this naming
-        convention for consistency with other observation operators.
-
-        Args:
-            x (State): current ensemble of system states, with batch dimensions (n_members, time)
-            y (ObservationSet): current observations, with batch dimensions (1, time)
-            normalized (bool): whether to normalize log probability
-        """
-        assert y.mask.fields.batch_size[0] == 1, "Batched CRPS computations are currently not supported."
-        if isinstance(y, MaskedStateObservationSet):
-            yhat = mask_state_ensemble(x, self.mask)
-            sigma = mask_state(self.sigma, self.mask)
-            logp = -ensemble_CRPS(yhat, y.values, sigma)
-        elif isinstance(y, GriddedPointObservationSet):
-            raise NotImplementedError
-        else:
-            raise TypeError("invalid ObservationSet class")
-        if normalized:
-            raise NotImplementedError
-        return logp
-
-    def sample(self, x: State, sample_points: bool = None) -> State:
-        """Sample observations given a state: samples follow a Gaussian distribution.
-
-        Args:
-            x (State): current system state variables
-        """
-        sample_points = self.sample_points if sample_points is None else sample_points
-        if sample_points:  # return a GriddedPointObservationSet, more compact for sparse observations
-            raise NotImplementedError
-        else:
-            fields = x.fields + torch.randn_like(x.fields) * self.sigma.fields
-            return MaskedStateObservationSet(State(fields, time_axis=x.time_axis), self.mask)
-
-    def restrict_time_domain(self, tmin: float, tmax: float):
-        """Returns a new operator with a restricted time axis.
-
-        Args:
-            tmin (float): beginning of new time domain
-            tmax (float): end of new time domain
-        """
-        return MaskedCRPSObsOp(
             self.mask.restrict_time_domain(tmin, tmax),
             self.sigma.restrict_time_domain(tmin, tmax),
             sample_points=self.sample_points,
@@ -269,7 +205,7 @@ def random_sparse_noisy_obs(
         p_obs = float(p_obs)
     if isinstance(x, Tensor):
         if isinstance(obs_noise_sd, float):
-            obs_noise_sd = torch.full_like(x, obs_noise_sd)
+            obs_noise_sd = full_like(x, obs_noise_sd)
         assert isinstance(obs_noise_sd, Tensor), "sigma must be tensor or float when x is tensor"
         assert isinstance(p_obs, float), "p_obs must be float when x is tensor"
         x, obs_noise_sd = State(x, time_axis=time_axis), State(obs_noise_sd, time_axis=time_axis)

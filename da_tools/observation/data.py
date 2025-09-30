@@ -1,5 +1,4 @@
 from abc import ABC, abstractmethod
-from textwrap import indent
 from typing import List, Tuple
 
 import torch
@@ -101,11 +100,6 @@ class MaskedStateObservationSet(ObservationSet):
             TensorDict: observed values
         """
         return mask_state(self.state, self.mask)
-
-    def __repr__(self) -> str:
-        string_fields = indent(f"state: {self.state}", 4 * " ")
-        string_time_axis = indent(f"mask: {self.mask}", 4 * " ")
-        return f"{type(self).__name__}(\n{string_fields}\n{string_time_axis})"
 
 
 class MultipleObservationSet(ObservationSet):
