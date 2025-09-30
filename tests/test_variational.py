@@ -44,7 +44,7 @@ def generate_testdata_hc_id(ndims=3, T=5, obs_noise_sd=1.0, p_obs=1.0, use_tenso
 
     x0_gt = State(prior.sample())  # ground truth IC
 
-    x_all_gt = rollout(m_id, torch.arange(T, dtype=torch.float64), x0_gt)  # ground truth rollout
+    x_all_gt = rollout(m_id, torch.arange(T, dtype=mu_init.dtype), x0_gt)  # ground truth rollout
 
     p_obs = dict(x=p_obs)
 
