@@ -1,29 +1,29 @@
 from typing import Callable, Union
+
 from da_tools.ensemble.enkf import EnKF
 from da_tools.observation.data import ObservationSet
 from da_tools.probability.distributions import Distribution
 from da_tools.system.state import State
-from tensordict import TensorDict
-import matplotlib.pyplot as plt
+
 
 def ensemble_assimilate(
-        m_dyn: Callable,
-        observations: ObservationSet,
-        obs_op: ObservationSet,
-        ensemble_obj: Union[EnKF],
-        x_init: State = None,
-        dynamics_inputs: State = None,
-        static_inputs: State = None,
-        background_prior: Distribution = None,
-        n_assimilation_steps: int = 10,
-        verbose: bool = False,
-        history: bool = False) -> tuple:
-    """
-    Perform ensemble Kalman filter data assimilation using EnKF.assimilate() method.
-    
+    m_dyn: Callable,
+    observations: ObservationSet,
+    obs_op: ObservationSet,
+    ensemble_obj: Union[EnKF],
+    x_init: State = None,
+    dynamics_inputs: State = None,
+    static_inputs: State = None,
+    background_prior: Distribution = None,
+    n_assimilation_steps: int = 10,
+    verbose: bool = False,
+    history: bool = False,
+) -> tuple:
+    """Perform ensemble Kalman filter data assimilation using EnKF.assimilate() method.
+
     This function is a wrapper around the EnKF.assimilate() method for backwards compatibility
     and consistent API design.
-    
+
     Args:
         ensemble_obj (EnKF): EnKF object to perform assimilation
         m_dyn (Callable): Model dynamics function
@@ -36,7 +36,7 @@ def ensemble_assimilate(
         n_assimilation_steps (int): Number of assimilation time steps
         verbose (bool): If True, print detailed progress and diagnostic information
         history (bool): Whether to return full history or just final state
-        
+
     Returns:
         tuple: If history=True: (ensemble_history, ensemble_mean_history)
                If history=False: (final_ensemble_state, final_ensemble_mean)
@@ -52,5 +52,5 @@ def ensemble_assimilate(
         background_prior=background_prior,
         n_assimilation_steps=n_assimilation_steps,
         verbose=verbose,
-        history=history
+        history=history,
     )

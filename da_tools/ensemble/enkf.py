@@ -338,7 +338,7 @@ class EnKF:
             if H_t.shape[0] > 0:  # Only if there are observations
                 try:
                     if verbose:
-                        print(f"  Creating observation error covariance matrix R")
+                        print("Creating observation error covariance matrix R")
 
                     # Get the mask for this time step to identify observed variables
                     mask_t = observations.mask.fields["x"][0, t, :]  # Shape: (n_variables,)
@@ -370,7 +370,7 @@ class EnKF:
                 # No observations - create empty R matrix
                 R_t = torch.zeros(0, 0)
                 if verbose:
-                    print(f"  No observations available, empty R matrix")
+                    print("No observations available, empty R matrix")
 
             # Analysis step (if observations are available)
             if H_t.shape[0] > 0:
@@ -400,7 +400,7 @@ class EnKF:
                         print(f"Warning: {error_msg}")
             else:
                 if verbose:
-                    print(f"  No observations available, skipping analysis step")
+                    print("No observations available, skipping analysis step")
                 else:
                     print(f"  Step {t+1}: No observations available, using forecast only")
 
@@ -424,7 +424,7 @@ class EnKF:
 
         if verbose:
             final_mean = current_ensemble.mean(dim=0)
-            print(f"Final ensemble statistics:")
+            print("Final ensemble statistics:")
             print(f"  Number of members: {self.n_ensemble}")
             print(f"  State dimension: {self.n_variables}")
             print(f"  Final spread: {final_spread:.4f}")

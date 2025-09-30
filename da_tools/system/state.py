@@ -59,32 +59,6 @@ class State(ABC):
             new_fields[key] = self.fields[key][:, s:e, ...]
         return State(new_fields, self.time_axis[s:e])
 
-    # def restrict_time_domain_v2(self, start_idx, end_idx):
-    #     """Restrict the state to a specific time domain.
-
-    #     Args:
-    #         start_idx (int): Starting time index (inclusive)
-    #         end_idx (int): Ending time index (exclusive)
-
-    #     Returns:
-    #         State: New State object with restricted time domain
-    #     """
-    #     # Extract the time slice
-    #     restricted_fields = {}
-    #     for key, field in self.fields.items():
-    #         # Assume field shape is (batch, time, ...)
-    #         restricted_fields[key] = field[:, start_idx:end_idx, ...]
-
-    #     restricted_fields_dict = TensorDict(restricted_fields, batch_size=(self.fields.batch_size[0], end_idx - start_idx))
-
-    #     # Extract corresponding time axis
-    #     if self.time_axis is not None:
-    #         restricted_time_axis = self.time_axis[start_idx:end_idx]
-    #     else:
-    #         restricted_time_axis = None
-
-    #     return State(restricted_fields_dict, time_axis=restricted_time_axis)
-
     def detach(self):
         """Detach from computation graph. See torch.Tensor.detach().
 

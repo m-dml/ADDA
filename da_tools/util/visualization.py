@@ -139,12 +139,12 @@ def plot_ensemble_analysis(
 
     # ========== STATISTICS SUMMARY ==========
     print(f"\n{'='*60}")
-    print(f"ENSEMBLE ANALYSIS SUMMARY")
+    print("ENSEMBLE ANALYSIS SUMMARY")
     print(f"{'='*60}")
 
     print(f"\nFinal RMSE values (at t={sim_time_axis[-1]:.2f}s):")
     print(f"Ensemble mean RMSE: {ensemble_mean_rmse[-1]:.4f}")
-    print(f"Individual member RMSEs:")
+    print("Individual member RMSEs:")
     for i in range(min(5, n_ensemble)):  # Print first 5 members
         print(f"  Member {i+1}: {rmse_ensemble[i][-1]:.4f}")
     if n_ensemble > 5:
@@ -167,7 +167,7 @@ def plot_ensemble_analysis(
 
     # Print error statistics at different time points
     time_points = [50, 100, 150, min(199, len(rmse_ensemble[0]) - 1)]  # Different time indices
-    print(f"\nRMSE at different time points:")
+    print("\nRMSE at different time points:")
     print(f"{'Time (s)':<10} {'Member 1':<12} {'Member 2':<12} {'Ens. Mean':<12} {'Spread':<12}")
     print("-" * 65)
 
