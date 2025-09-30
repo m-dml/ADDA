@@ -1,0 +1,431 @@
+import pytest
+import torch
+from da_tools.ensemble.da import ensemble_assimilate
+from da_tools.ensemble.enkf import EnKF
+from da_tools.observation.data import MaskedStateObservationSet
+from da_tools.observation.operators import MaskedIidGaussianObsOp
+from da_tools.system.state import State
+from tensordict import TensorDict
+
+
+class TestEnKF:
+    """Test suite for EnKF data assimilation."""
+
+    @pytest.fixture
+    def basic_setup(self):
+        """Basic setup for EnKF tests."""
+        n_ensemble = 10
+        n_variables = 5
+        n_time_steps = 3
+        noise_std = 0.1
+
+        # Create EnKF object
+        enkf = EnKF(n_ensemble=n_ensemble, n_variables=n_variables, noise_std=noise_std)
+
+        # Create initial state
+        initial_state = torch.randn(n_variables)
+        x_init = State(
+            TensorDict(x=initial_state.unsqueeze(0).unsqueeze(0), batch_size=(1, 1))  # Shape: (1, 1, n_variables)
+        )
+
+        # Create time axis
+        dt = 0.1
+        time_axis = torch.arange(0, n_time_steps * dt, dt)
+
+        return {
+            "enkf": enkf,
+            "x_init": x_init,
+            "n_ensemble": n_ensemble,
+            "n_variables": n_variables,
+            "n_time_steps": n_time_steps,
+            "noise_std": noise_std,
+            "dt": dt,
+            "time_axis": time_axis,
+        }
+
+    @pytest.fixture
+    def mock_observations(self, basic_setup):
+        """Create mock observations and observation operator."""
+        setup = basic_setup
+        n_variables = setup["n_variables"]
+        n_time_steps = setup["n_time_steps"]
+        time_axis = setup["time_axis"]
+
+        # Create observation mask (50% of variables observed)
+        mask = torch.rand(1, n_time_steps, n_variables) > 0.5
+        mask_state = State(TensorDict(x=mask.float(), batch_size=(1, n_time_steps)), time_axis=time_axis)
+
+        # Create observation values
+        obs_values = torch.randn(1, n_time_steps, n_variables)
+        obs_values[~mask] = torch.nan  # Mask unobserved values
+        obs_state = State(TensorDict(x=obs_values, batch_size=(1, n_time_steps)), time_axis=time_axis)
+
+        # Create observation set
+        observations = MaskedStateObservationSet(state=obs_state, mask=mask_state)
+
+        # Create observation operator
+        sigma_values = torch.ones(1, n_time_steps, n_variables) * 0.1
+        sigma_state = State(TensorDict(x=sigma_values, batch_size=(1, n_time_steps)), time_axis=time_axis)
+
+        obs_op = MaskedIidGaussianObsOp(mask=mask_state, sigma=sigma_state, time_axis=time_axis)
+
+        return observations, obs_op
+
+    @pytest.fixture
+    def linear_dynamics(self):
+        """Simple linear dynamics for testing."""
+
+        def m_dyn(x: State, dt: float, dynamics_inputs=None, static_inputs=None):
+            # Simple linear dynamics: x_next = A * x_current
+            A = torch.eye(x.fields["x"].shape[-1]) * 0.95  # Stable dynamics
+
+            # Apply dynamics
+            x_new = torch.matmul(x.fields["x"], A.T)
+
+            # Create new State object
+            new_fields = TensorDict(x=x_new, batch_size=x.fields.batch_size)
+
+            new_time_axis = x.time_axis + dt if x.time_axis is not None else torch.tensor([dt])
+            return State(new_fields, time_axis=new_time_axis)
+
+        return m_dyn
+
+    def test_enkf_initialization(self, basic_setup):
+        """Test EnKF initialization."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+
+        assert enkf.n_ensemble == setup["n_ensemble"]
+        assert enkf.n_variables == setup["n_variables"]
+        assert enkf.noise_std == setup["noise_std"]
+        assert enkf.ensemble is None  # Not initialized yet
+
+    def test_ensemble_initialization(self, basic_setup):
+        """Test ensemble initialization."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+        x_init = setup["x_init"]
+
+        # Initialize ensemble
+        ensemble_state = enkf.initialize_ensemble(x_init, ensemble_noise_std=0.1)
+
+        # Check shapes
+        assert ensemble_state.fields["x"].shape == (setup["n_ensemble"], 1, setup["n_variables"])
+        assert enkf.ensemble is not None
+
+        # Check that ensemble members are different (due to noise)
+        ensemble_matrix = ensemble_state.fields["x"][:, 0, :]
+        assert not torch.allclose(ensemble_matrix[0], ensemble_matrix[1], atol=1e-6)
+
+    def test_linearize_observation_operator(self, basic_setup, mock_observations):
+        """Test linearization of observation operator."""
+        observations, obs_op = mock_observations
+
+        # Test linearization at different time indices
+        for t in range(basic_setup["n_time_steps"]):
+            H_state = obs_op.linearize(idx_time=t)
+            H_t = H_state.fields["x"][0, 0, :, :]
+
+            # Check dimensions
+            n_obs = observations.mask.fields["x"][0, t, :].sum().item()
+            assert H_t.shape[0] == n_obs  # Number of observations
+            assert H_t.shape[1] == basic_setup["n_variables"]  # Number of variables
+
+            # Check that H_t is a valid observation matrix (0s and 1s)
+            assert torch.all((H_t == 0) | (H_t == 1))
+
+            # Check that each row has exactly one 1 (identity mapping)
+            if n_obs > 0:
+                assert torch.allclose(H_t.sum(dim=1), torch.ones(n_obs))
+
+    def test_forecast_step(self, basic_setup, linear_dynamics):
+        """Test forecast step."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+        x_init = setup["x_init"]
+
+        # Initialize ensemble
+        enkf.initialize_ensemble(x_init, ensemble_noise_std=0.01)
+        initial_ensemble = enkf.ensemble.fields["x"].clone()
+
+        # Perform forecast step
+        enkf.forecast_step(linear_dynamics, setup["dt"], None, None)
+
+        # Check that ensemble has evolved
+        final_ensemble = enkf.ensemble.fields["x"]
+        assert final_ensemble.shape[1] == 2  # One more time step
+        assert not torch.allclose(initial_ensemble[:, 0, :], final_ensemble[:, 1, :])
+
+        # Check time axis update
+        expected_time = setup["dt"]
+        if enkf.ensemble.time_axis is not None:
+            assert torch.isclose(enkf.ensemble.time_axis[-1], torch.tensor(expected_time))
+
+    def test_analysis_step(self, basic_setup, mock_observations):
+        """Test analysis step."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+        x_init = setup["x_init"]
+        observations, obs_op = mock_observations
+
+        # Initialize ensemble
+        enkf.initialize_ensemble(x_init, ensemble_noise_std=0.1)
+
+        # Get H matrix for first time step
+        H_state = obs_op.linearize(idx_time=0)
+        H_t = H_state.fields["x"][0, 0, :, :]
+
+        if H_t.shape[0] > 0:  # Only test if there are observations
+            # Create R matrix
+            n_obs = H_t.shape[0]
+            R_t = torch.eye(n_obs) * 0.01
+
+            # Store pre-analysis ensemble
+            pre_analysis = enkf.ensemble.fields["x"][:, -1, :].clone()
+
+            # Perform analysis step
+            enkf.analysis_step(H_t, observations, R_t, t=0)
+
+            # Check that ensemble has been updated
+            post_analysis = enkf.ensemble.fields["x"][:, -1, :]
+            assert not torch.allclose(pre_analysis, post_analysis, atol=1e-6)
+
+    def test_assimilate_method(self, basic_setup, mock_observations, linear_dynamics):
+        """Test the main assimilate method."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+        x_init = setup["x_init"]
+        observations, obs_op = mock_observations
+
+        n_steps = 3
+
+        # Test with history=True
+        ensemble_history, ensemble_mean_history = enkf.assimilate(
+            m_dyn=linear_dynamics,
+            observations=observations,
+            obs_op=obs_op,
+            x_init=x_init,
+            n_assimilation_steps=n_steps,
+            verbose=False,
+            history=True,
+        )
+
+        # Check history lengths
+        assert len(ensemble_history) == n_steps + 1  # Including initial state
+        assert len(ensemble_mean_history) == n_steps + 1
+
+        # Check shapes
+        for i, (ens, mean) in enumerate(zip(ensemble_history, ensemble_mean_history)):
+            assert ens.shape == (setup["n_ensemble"], setup["n_variables"])
+            assert mean.shape == (setup["n_variables"],)
+
+        # Test with history=False
+        final_ensemble, final_mean = enkf.assimilate(
+            m_dyn=linear_dynamics,
+            observations=observations,
+            obs_op=obs_op,
+            x_init=x_init,
+            n_assimilation_steps=n_steps,
+            verbose=False,
+            history=False,
+        )
+
+        # Check final state shapes
+        assert final_ensemble.shape == (setup["n_ensemble"], setup["n_variables"])
+        assert final_mean.shape == (setup["n_variables"],)
+
+    def test_ensemble_assimilate_function(self, basic_setup, mock_observations, linear_dynamics):
+        """Test the standalone ensemble_assimilate function."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+        x_init = setup["x_init"]
+        observations, obs_op = mock_observations
+
+        n_steps = 3
+
+        # Test standalone function
+        ensemble_history, ensemble_mean_history = ensemble_assimilate(
+            m_dyn=linear_dynamics,
+            observations=observations,
+            obs_op=obs_op,
+            ensemble_obj=enkf,
+            x_init=x_init,
+            n_assimilation_steps=n_steps,
+            verbose=False,
+            history=True,
+        )
+
+        # Check results
+        assert len(ensemble_history) == n_steps + 1
+        assert len(ensemble_mean_history) == n_steps + 1
+
+        for ens, mean in zip(ensemble_history, ensemble_mean_history):
+            assert ens.shape == (setup["n_ensemble"], setup["n_variables"])
+            assert mean.shape == (setup["n_variables"],)
+
+    def test_get_ensemble_statistics(self, basic_setup):
+        """Test ensemble statistics computation."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+        x_init = setup["x_init"]
+
+        # Initialize ensemble
+        enkf.initialize_ensemble(x_init, ensemble_noise_std=0.1)
+
+        # Get statistics
+        stats = enkf.get_ensemble_statistics()
+
+        # Check statistics
+        assert "mean" in stats
+        assert "std" in stats
+        assert "members" in stats
+        assert "spread" in stats
+        assert "full_history" in stats
+
+        # Check shapes
+        assert stats["mean"].shape == (setup["n_variables"],)
+        assert stats["std"].shape == (setup["n_variables"],)
+        assert stats["members"].shape == (setup["n_ensemble"], setup["n_variables"])
+        assert isinstance(stats["spread"], torch.Tensor)
+
+    def test_error_handling(self, basic_setup):
+        """Test error handling in EnKF."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+
+        # Test initialization without x_init
+        with pytest.raises(ValueError, match="x_init must be provided"):
+            enkf.assimilate(m_dyn=lambda x, dt, di, si: x, observations=None, obs_op=None, x_init=None)
+
+    def test_ensemble_convergence(self, basic_setup, mock_observations, linear_dynamics):
+        """Test that ensemble converges with observations."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+        x_init = setup["x_init"]
+        observations, obs_op = mock_observations
+
+        # Run assimilation
+        ensemble_history, ensemble_mean_history = enkf.assimilate(
+            m_dyn=linear_dynamics,
+            observations=observations,
+            obs_op=obs_op,
+            x_init=x_init,
+            n_assimilation_steps=5,
+            verbose=False,
+            history=True,
+        )
+
+        # Check that ensemble spread generally decreases or stays reasonable
+        initial_spread = ensemble_history[0].std(dim=0).mean()
+        final_spread = ensemble_history[-1].std(dim=0).mean()
+
+        # Spread should not explode (basic sanity check)
+        assert final_spread < initial_spread * 10  # Allow some growth but not explosion
+        assert final_spread > 0  # Should maintain some spread
+
+    def test_verbose_output(self, basic_setup, mock_observations, linear_dynamics, capsys):
+        """Test verbose output."""
+        setup = basic_setup
+        enkf = setup["enkf"]
+        x_init = setup["x_init"]
+        observations, obs_op = mock_observations
+
+        # Run with verbose=True
+        enkf.assimilate(
+            m_dyn=linear_dynamics,
+            observations=observations,
+            obs_op=obs_op,
+            x_init=x_init,
+            n_assimilation_steps=2,
+            verbose=True,
+            history=False,
+        )
+
+        # Check that verbose output was printed
+        captured = capsys.readouterr()
+        assert "Initializing ensemble" in captured.out
+        assert "Starting EnKF assimilation" in captured.out
+        assert "=== Assimilation step" in captured.out
+
+
+class TestEnKFIntegration:
+    """Integration tests for EnKF with realistic scenarios."""
+
+    def test_lorenz96_like_system(self):
+        """Test EnKF with a Lorenz-96 like system."""
+        n_variables = 10
+        n_ensemble = 20
+        n_steps = 10
+
+        # Create EnKF
+        enkf = EnKF(n_ensemble=n_ensemble, n_variables=n_variables, noise_std=0.01)
+
+        # Create initial state
+        x_init = State(TensorDict(x=torch.randn(1, 1, n_variables), batch_size=(1, 1)))
+
+        # Simple nonlinear dynamics (approximating Lorenz-96)
+        def nonlinear_dynamics(x: State, dt: float, dynamics_inputs=None, static_inputs=None):
+            x_current = x.fields["x"][0, 0, :]  # Extract current state
+
+            # Simple nonlinear update (not exact Lorenz-96 but similar structure)
+            x_new = x_current - dt * x_current + dt * 0.1 * torch.sin(x_current)
+
+            # Add some coupling
+            for i in range(n_variables):
+                next_i = (i + 1) % n_variables
+                x_new[i] += dt * 0.01 * x_current[next_i]
+
+            # Create new State
+            new_fields = TensorDict(x=x_new.unsqueeze(0).unsqueeze(0), batch_size=(1, 1))
+
+            new_time = x.time_axis + dt if x.time_axis is not None else torch.tensor([dt])
+            return State(new_fields, time_axis=new_time)
+
+        # Create sparse observations
+        time_axis = torch.arange(0, n_steps * 0.1, 0.1)
+        mask = torch.rand(1, n_steps, n_variables) > 0.7  # 30% observations
+
+        # Create mock observation data
+        obs_values = torch.randn(1, n_steps, n_variables)
+        obs_values[~mask] = torch.nan
+
+        observations = MaskedStateObservationSet(
+            state=State(TensorDict(x=obs_values, batch_size=(1, n_steps)), time_axis=time_axis),
+            mask=State(TensorDict(x=mask.float(), batch_size=(1, n_steps)), time_axis=time_axis),
+        )
+
+        # Create observation operator
+        sigma_values = torch.ones(1, n_steps, n_variables) * 0.1
+        obs_op = MaskedIidGaussianObsOp(
+            mask=State(TensorDict(x=mask.float(), batch_size=(1, n_steps)), time_axis=time_axis),
+            sigma=State(TensorDict(x=sigma_values, batch_size=(1, n_steps)), time_axis=time_axis),
+            time_axis=time_axis,
+        )
+
+        # Run assimilation
+        ensemble_history, ensemble_mean_history = enkf.assimilate(
+            m_dyn=nonlinear_dynamics,
+            observations=observations,
+            obs_op=obs_op,
+            x_init=x_init,
+            n_assimilation_steps=n_steps,
+            verbose=False,
+            history=True,
+        )
+
+        # Basic checks
+        assert len(ensemble_history) == n_steps + 1
+        assert len(ensemble_mean_history) == n_steps + 1
+
+        # Check that system evolved
+        initial_mean = ensemble_mean_history[0]
+        final_mean = ensemble_mean_history[-1]
+        assert not torch.allclose(initial_mean, final_mean, atol=1e-3)
+
+        # Check ensemble spread is reasonable
+        final_spread = ensemble_history[-1].std(dim=0).mean()
+        assert 0.001 < final_spread < 10.0  # Reasonable spread bounds
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
