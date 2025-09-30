@@ -76,7 +76,7 @@ class HC4DVarLoss(_Loss):
 def hc4dvar_single_window(
     m_dyn: Callable,
     observations: ObservationSet,
-    obs_op: ObservationOperator,
+    obs_op: ObservationSet,
     x_init: State = None,
     dynamic_inputs: State = None,
     static_inputs: State = None,
