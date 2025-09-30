@@ -220,7 +220,10 @@ def check_time_axis(time_axis, T):
     if time_axis is None:
         return torch.arange(T)
     else:
+        assert isinstance(time_axis, Tensor), f"time_axis is a {type(time_axis)} but should be a Tensor"
+        assert time_axis.ndim == 1, f"time_axis.ndim is {time_axis.ndim} but should be 1"
         assert (
-            isinstance(time_axis, Tensor) and time_axis.ndim == 1 and time_axis.nelement() == T and T > 0
-        ), "invalid time_axis"
+            time_axis.nelement() == T
+        ), f"time_axis.nelement() and T should match but they are respectively equal to {time_axis.nelement()} and {T}"
+        assert T > 0, f"T should be > 0 but is {T}"
         return time_axis
