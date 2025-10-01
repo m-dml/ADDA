@@ -352,81 +352,106 @@ class TestEnKF:
         assert "=== Assimilation step" in captured.out
 
 
-# class TestEnKFIntegration:
-#     """Integration tests for EnKF with realistic scenarios."""
+class TestEnKFIntegration:
+    """Integration tests for EnKF with realistic scenarios."""
 
-#     def test_lorenz96_like_system(self):
-#         """Test EnKF with a Lorenz-96 like system."""
-#         n_variables = 10
-#         n_ensemble = 20
-#         n_steps = 10
+    @pytest.fixture
+    def mock_observations_integration(self):
+        """Create mock observations for integration tests."""
+        n_variables = 10
+        n_steps = 10
+        dt = 0.1
 
-#         # Create EnKF
-#         enkf = EnKF(n_ensemble=n_ensemble, n_variables=n_variables, noise_std=0.01)
+        # Create time axis
+        time_axis = torch.arange(0, n_steps * dt, dt)
 
-#         # Create initial state
-#         x_init = torch.randn(n_variables)
-#         # Simple nonlinear dynamics (approximating Lorenz-96)
-#         def nonlinear_dynamics(x: State, dt: float, dynamics_inputs=None, static_inputs=None):
-#             x_current = x.fields["x"][0, 0, :]  # Extract current state
+        # Create a mock true time series
+        true_values = torch.randn(1, n_steps, n_variables)
+        # Add some temporal correlation to make it more realistic
+        for t in range(1, n_steps):
+            true_values[0, t, :] = 0.9 * true_values[0, t - 1, :] + 0.1 * torch.randn(n_variables)
 
-#             # Simple nonlinear update (not exact Lorenz-96 but similar structure)
-#             x_new = x_current - dt * x_current + dt * 0.1 * torch.sin(x_current)
+        true_ts = State(TensorDict(x=true_values, batch_size=(1, n_steps)), time_axis=time_axis)
 
-#             # Add some coupling
-#             for i in range(n_variables):
-#                 next_i = (i + 1) % n_variables
-#                 x_new[i] += dt * 0.01 * x_current[next_i]
+        # Use the same parameters as in your notebook
+        noise_amplitude = 1.0  # observation noise s.d.
+        p_obs = 0.25  # 75% of the variables are masked (25% observed)
 
-#             # Create new State
-#             new_fields = TensorDict(x=x_new.unsqueeze(0).unsqueeze(0), batch_size=(1, 1))
-#             new_time = x.time_axis + dt if x.time_axis is not None else torch.tensor([dt])
-#             print(new_time)
-#             return State(new_fields, time_axis=new_time)
+        # Use the random_sparse_noisy_obs function
+        groundtruth, obs_op, observations = random_sparse_noisy_obs(true_ts, noise_amplitude, p_obs)
 
-#         # Create sparse observations
-#         time_axis = torch.arange(0, n_steps * 0.1, 0.1)
-#         mask = torch.rand(1, n_steps, n_variables) > 0.7  # 30% observations
+        return observations, obs_op
 
-#         # Create mock observation data
-#         obs_values = torch.randn(1, n_steps, n_variables)
-#         obs_values[~mask] = torch.nan
+    def test_lorenz96_like_system(self, mock_observations_integration):
+        """Test EnKF with a Lorenz-96 like system using realistic observations."""
+        n_variables = 10
+        n_ensemble = 20
+        n_steps = 10
 
-#         observations = MaskedStateObservationSet(
-#             state=State(TensorDict(x=obs_values, batch_size=(1, n_steps)), time_axis=time_axis),
-#             mask=State(TensorDict(x=mask.float(), batch_size=(1, n_steps)), time_axis=time_axis),
-#         )
+        # Create EnKF
+        enkf = EnKF(n_ensemble=n_ensemble, n_variables=n_variables, noise_std=0.01)
 
-#         # Create observation operator
-#         sigma_values = torch.ones(1, n_steps, n_variables) * 0.1
-#         obs_op = MaskedIidGaussianObsOp(
-#             mask=State(TensorDict(x=mask.float(), batch_size=(1, n_steps)), time_axis=time_axis),
-#             sigma=State(TensorDict(x=sigma_values, batch_size=(1, n_steps)), time_axis=time_axis),
-#         )
-#         # Run assimilation
-#         ensemble_history, ensemble_mean_history = enkf.assimilate(
-#             m_dyn=nonlinear_dynamics,
-#             observations=observations,
-#             obs_op=obs_op,
-#             x_init=x_init,  # Pass as 1D tensor
-#             n_assimilation_steps=n_steps,
-#             verbose=False,
-#             history=True,
-#         )
+        # Create initial state as 1D tensor (will be converted to State in assimilate method)
+        x_init = torch.randn(n_variables)
 
-#         # print(ensemble_mean_history[-1].shape)
-#         # Basic checks
-#         assert len(ensemble_history) == n_steps + 1
-#         assert len(ensemble_mean_history) == n_steps + 1
+        # Get observations and observation operator from fixture
+        observations, obs_op = mock_observations_integration
 
-#         # Check that system evolved
-#         initial_mean = ensemble_mean_history[0]
-#         final_mean = ensemble_mean_history[-1]
-#         assert not torch.allclose(initial_mean, final_mean, atol=1e-3)
+        # Simple nonlinear dynamics (approximating Lorenz-96)
+        def nonlinear_dynamics(x: State, dt: float, dynamics_inputs=None, static_inputs=None):
+            x_current = x.fields["x"][0, 0, :]  # Extract current state
 
-#         # Check ensemble spread is reasonable
-#         final_spread = ensemble_history[-1].std(dim=0).mean()
-#         assert 0.001 < final_spread < 10.0  # Reasonable spread bounds
+            # Simple nonlinear update (not exact Lorenz-96 but similar structure)
+            x_new = x_current - dt * x_current + dt * 0.1 * torch.sin(x_current)
+
+            # Add some coupling
+            for i in range(n_variables):
+                next_i = (i + 1) % n_variables
+                x_new[i] += dt * 0.01 * x_current[next_i]
+
+            # Create new State
+            new_fields = TensorDict(x=x_new.unsqueeze(0).unsqueeze(0), batch_size=(1, 1))
+            new_time = x.time_axis + dt if x.time_axis is not None else torch.tensor([dt])
+            return State(new_fields, time_axis=new_time)
+
+        # Run assimilation using observations from mock_observations_integration
+        ensemble_history, ensemble_mean_history = enkf.assimilate(
+            m_dyn=nonlinear_dynamics,
+            observations=observations,  # From fixture
+            obs_op=obs_op,  # From fixture
+            x_init=x_init,
+            n_assimilation_steps=n_steps,
+            verbose=False,
+            history=True,
+        )
+
+        # Basic checks
+        assert len(ensemble_history) == n_steps + 1
+        assert len(ensemble_mean_history) == n_steps + 1
+
+        # Check that system evolved
+        initial_mean = ensemble_mean_history[0]
+        final_mean = ensemble_mean_history[-1]
+        assert not torch.allclose(initial_mean, final_mean, atol=1e-3)
+
+        # Check ensemble spread is reasonable
+        final_spread = ensemble_history[-1].std(dim=0).mean()
+        assert 0.001 < final_spread < 10.0  # Reasonable spread bounds
+
+        # Additional checks specific to realistic observations
+        print(f"Number of observations used: {observations.mask.fields['x'].sum().item()}")
+        print(
+            f"Observation coverage: {(observations.mask.fields['x'].sum() / observations.mask.fields['x'].numel() * 100):.1f}%"
+        )
+        print(f"Final ensemble spread: {final_spread:.4f}")
+
+        # Verify observations were actually used
+        mask_sum = observations.mask.fields["x"].sum()
+        assert mask_sum > 0, "Should have some observations to assimilate"
+
+        # Check that assimilation had some effect compared to pure forecast
+        # (This is a basic sanity check)
+        assert len(ensemble_history) > 1, "Should have evolved over multiple time steps"
 
 
 if __name__ == "__main__":
