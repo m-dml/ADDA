@@ -90,68 +90,43 @@ class EnKF:
         """Forecast all ensemble members one time step forward using m_dyn.
 
         Args:
-            m_dyn (Callable): Model dynamics function
+            m_dyn (Callable): Model dynamics function that handles batched State objects
             dt (float): Time step
             dynamics_inputs (State): Dynamic inputs for the model
             static_inputs (State): Static inputs for the model
         """
-        forecasted_ensemble = []
+        # Extract the current state (last time step) from all ensemble members
+        # self.ensemble.fields['x'] shape: (n_ensemble, time_steps, n_variables)
+        current_ensemble = self.ensemble.fields["x"][:, -1, :]  # Shape: (n_ensemble, n_variables)
 
-        for i in range(self.n_ensemble):
-            # Extract the i-th ensemble member from State object
-            # self.ensemble.fields['x'] shape: (n_ensemble, time_steps, n_variables)
-            member_state_tensor = self.ensemble.fields["x"][i, -1, :]  # Shape: (n_variables,)
-
-            # Create State object for this ensemble member
-            member_fields = TensorDict(
-                x=member_state_tensor.unsqueeze(0).unsqueeze(0), batch_size=(1, 1)  # Shape: (1, 1, n_variables)
-            )
-
-            # Get current time from ensemble
-            if self.ensemble.time_axis is not None:
-                current_time = (
-                    self.ensemble.time_axis[-1:]
-                    if isinstance(self.ensemble.time_axis, torch.Tensor)
-                    else torch.tensor([self.ensemble.time_axis])
-                )
-            else:
-                current_time = torch.tensor([0.0])
-
-            member_state = State(member_fields, time_axis=current_time)
-
-            # Use m_dyn to forecast this ensemble member
-            try:
-                forecasted_state = m_dyn(member_state, dt, dynamics_inputs, static_inputs)
-                forecasted_tensor = forecasted_state.fields["x"][0, 0, :]  # Extract: (n_variables,)
-            except Exception as e:
-                print(f"Warning: m_dyn failed for ensemble member {i}: {e}")
-                # Fallback: use current state (no forecast)
-                forecasted_tensor = member_state_tensor
-
-            forecasted_ensemble.append(forecasted_tensor)
-
-        # Update self.ensemble as a State object
-        # Stack forecasted members: shape (n_ensemble, n_variables)
-        forecasted_tensor = torch.stack(forecasted_ensemble)
-
-        # Create new State object with forecasted ensemble
+        # Create State object with all ensemble members for the current time step
         # Shape: (n_ensemble, 1, n_variables) - batch, time, variables
-        forecasted_tensor = forecasted_tensor.unsqueeze(1)  # Add time dimension
+        current_state_fields = TensorDict(
+            x=current_ensemble.unsqueeze(1),  # Add time dimension: (n_ensemble, 1, n_variables)
+            batch_size=(self.n_ensemble, 1),
+        )
+
+        last_time = self.ensemble.time_axis[-1:]
+        current_state = State(current_state_fields, time_axis=last_time)
+
+        # Use m_dyn to forecast all ensemble members at once
+        try:
+            forecasted_state = m_dyn(current_state, dt, dynamics_inputs, static_inputs)
+            # Extract forecasted ensemble: (n_ensemble, 1, n_variables) -> (n_ensemble, n_variables)
+            forecasted_ensemble = forecasted_state.fields["x"][:, -1, :]
+            new_time = forecasted_state.time_axis
+        except Exception as e:
+            print(f"Warning: m_dyn failed: {e}")
+            # Fallback: use current state (no forecast)
+            forecasted_ensemble = current_ensemble
+            new_time = last_time + dt
 
         # Update time axis
-        if self.ensemble.time_axis is not None:
-            if isinstance(self.ensemble.time_axis, torch.Tensor):
-                current_time = self.ensemble.time_axis[-1] if len(self.ensemble.time_axis) > 0 else torch.tensor(0.0)
-            else:
-                current_time = torch.tensor([self.ensemble.time_axis])
+        new_time_axis = torch.cat([self.ensemble.time_axis, new_time])
 
-            new_time = current_time + dt
-            if len(self.ensemble.time_axis) == 1:
-                new_time_axis = torch.cat([self.ensemble.time_axis, torch.tensor([new_time])])
-            else:
-                new_time_axis = torch.cat([self.ensemble.time_axis, torch.tensor([new_time])])
-        else:
-            new_time_axis = torch.tensor([0.0, dt])
+        # Add forecasted state to ensemble history
+        # Shape: (n_ensemble, 1, n_variables) to concatenate along time dimension
+        forecasted_tensor = forecasted_ensemble.unsqueeze(1)
 
         # Concatenate with existing ensemble along time dimension
         updated_ensemble_fields = torch.cat([self.ensemble.fields["x"], forecasted_tensor], dim=1)
@@ -163,7 +138,7 @@ class EnKF:
 
         self.ensemble = State(ensemble_fields, time_axis=new_time_axis)
 
-        return forecasted_tensor.squeeze(1)  # Return: (n_ensemble, n_variables)
+        return forecasted_ensemble  # Return: (n_ensemble, n_variables)
 
     def analysis_step(self, H, observations, R, time_step_idx):
         """Perform the analysis (update) step using observations.
@@ -226,9 +201,7 @@ class EnKF:
         dynamics_inputs: State = None,
         static_inputs: State = None,
         background_prior: Distribution = None,
-        n_assimilation_steps: int = 10,
         verbose: bool = False,
-        history: bool = True,
     ) -> tuple:
         """Main EnKF assimilation method.
 
@@ -240,14 +213,16 @@ class EnKF:
             dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
             static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
             background_prior (Distribution): Prior distribution on initial state. Default None.
-            n_assimilation_steps (int): Number of assimilation time steps
             verbose (bool): If True, print detailed progress and diagnostic information
-            history (bool): Whether to return full history or just final state
 
         Returns:
-            tuple: If history=True: (ensemble_history, ensemble_mean_history)
-                If history=False: (final_ensemble_state, final_ensemble_mean)
+            tuple: (ensemble_state, ensemble_mean) where:
+                - ensemble_state (State): Full ensemble State object with history
+                - ensemble_mean (torch.Tensor): Final ensemble mean vector
         """
+        # get number of assimilation steps from observations
+        observation_time_steps = len(observations.state.time_axis)
+
         # Initialize ensemble
         if x_init is None:
             raise ValueError("x_init must be provided to initialize the ensemble")
@@ -258,41 +233,33 @@ class EnKF:
 
         self.initialize_ensemble(x_init, ensemble_noise_std=self.noise_std)
 
-        # Get time step from observation operator
-        if len(obs_op.time_axis) > 1:
-            dt = obs_op.time_axis[1] - obs_op.time_axis[0]
-        else:
-            dt = 0.01  # Default time step
+        # Get time step from observation operator - throw error if insufficient time steps
+        if len(obs_op.time_axis) < 2:
+            raise ValueError(
+                f"Observation operator time_axis must have at least 2 time steps to compute dt, "
+                f"but got {len(obs_op.time_axis)} time step(s). "
+                f"Cannot determine time step for assimilation."
+            )
 
-        # Initialize history storage based on history flag
-        if history:
-            ensemble_history = []
-            ensemble_mean_history = []
-
-        if verbose or not verbose:  # Always print basic info
-            print(f"Starting EnKF assimilation for {n_assimilation_steps} time steps with dt={dt:.4f}")
+        dt = obs_op.time_axis[1] - obs_op.time_axis[0]
 
         if verbose:
-            print(f"History tracking: {'Enabled' if history else 'Disabled'}")
+            print(f"Starting EnKF assimilation for {observation_time_steps} time steps with dt={dt:.4f}")
             print(f"Observation operator time axis length: {len(obs_op.time_axis)}")
 
         # Store initial ensemble state
         current_ensemble = self.ensemble.fields["x"][:, -1, :].squeeze(1)  # Shape: (n_ensemble, n_variables)
 
-        if history:
-            ensemble_history.append(current_ensemble.clone())
-            ensemble_mean_history.append(current_ensemble.mean(dim=0))
-
         if verbose:
             initial_spread = current_ensemble.std(dim=0).mean()
             print(f"Initial ensemble spread: {initial_spread:.4f}")
 
-        for t in range(n_assimilation_steps):
+        for t in range(observation_time_steps):
             # Progress reporting based on verbose flag
             if verbose:
-                print(f"=== Assimilation step {t+1}/{n_assimilation_steps} ===")
+                print(f"=== Assimilation step {t+1}/{observation_time_steps} ===")
             elif t % 100 == 0 or t < 5:  # Reduced output when not verbose
-                print(f"Assimilation step {t+1}/{n_assimilation_steps}")
+                print(f"Assimilation step {t+1}/{observation_time_steps}")
 
             # Forecast step using m_dyn (except for first iteration)
             if t > 0:
@@ -338,7 +305,7 @@ class EnKF:
             if H_t.shape[0] > 0:  # Only if there are observations
                 try:
                     if verbose:
-                        print("Creating observation error covariance matrix R")
+                        print("  Creating observation error covariance matrix R")
 
                     # Get the mask for this time step to identify observed variables
                     mask_t = observations.mask.fields["x"][0, t, :]  # Shape: (n_variables,)
@@ -370,7 +337,7 @@ class EnKF:
                 # No observations - create empty R matrix
                 R_t = torch.zeros(0, 0)
                 if verbose:
-                    print("No observations available, empty R matrix")
+                    print("  No observations available, empty R matrix")
 
             # Analysis step (if observations are available)
             if H_t.shape[0] > 0:
@@ -401,16 +368,13 @@ class EnKF:
                         print(f"Warning: {error_msg}")
             else:
                 if verbose:
-                    print("No observations available, skipping analysis step")
+                    print("  No observations available, skipping analysis step")
                 else:
-                    print(f"  Step {t+1}: No observations available, using forecast only")
+                    if t < 5 or t % 100 == 0:
+                        print(f"  Step {t+1}: No observations available, using forecast only")
 
-            # Store results - extract from State object
+            # Update current ensemble state
             current_ensemble = self.ensemble.fields["x"][:, -1, :].squeeze(1)  # Shape: (n_ensemble, n_variables)
-
-            if history:
-                ensemble_history.append(current_ensemble.clone())
-                ensemble_mean_history.append(current_ensemble.mean(dim=0))
 
             if verbose:
                 current_spread = current_ensemble.std(dim=0).mean()
@@ -430,16 +394,8 @@ class EnKF:
             print(f"  State dimension: {self.n_variables}")
             print(f"  Final spread: {final_spread:.4f}")
             print(f"  Final mean range: [{final_mean.min():.4f}, {final_mean.max():.4f}]")
-            if history:
-                print(f"  History length: {len(ensemble_history)}")
 
-        # Return results based on history flag
-        if history:
-            return ensemble_history, ensemble_mean_history
-        else:
-            # Return only final state and mean
-            final_ensemble_mean = current_ensemble.mean(dim=0)
-            return current_ensemble, final_ensemble_mean
+        return self.ensemble
 
     def get_ensemble_statistics(self):
         """Compute ensemble statistics.
@@ -463,3 +419,48 @@ class EnKF:
             "time_axis": self.ensemble.time_axis,  # Time axis
             "n_time_steps": self.ensemble.fields["x"].shape[1],  # Number of time steps
         }
+
+
+def enkf(
+    m_dyn: Callable,
+    observations: ObservationSet,
+    obs_op: ObservationSet,
+    x_init: State = None,
+    dynamics_inputs: State = None,
+    static_inputs: State = None,
+    n_ensemble: int = 20,
+    noise_std: float = 0.1,
+    background_prior: Distribution = None,
+    verbose: bool = False,
+) -> tuple:
+    """Perform ensemble Kalman filter data assimilation using EnKF.assimilate() method.
+
+    This function is a wrapper around the EnKF.assimilate() method for backwards compatibility
+    and consistent API design.
+
+    Args:
+        m_dyn (Callable): Model dynamics function
+        observations (ObservationSet): Set of observations to be assimilated
+        obs_op (ObservationSet): Observation operator used to map between system states and observations
+        x_init (State): Initial state for the ensemble mean
+        dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
+        n_ensemble (int): Number of ensemble members
+        noise_std (float): Standard deviation for ensemble perturbations
+        static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
+        background_prior (Distribution): Prior distribution on initial state. Default None.
+        verbose (bool): If True, print detailed progress and diagnostic information
+
+    Returns:
+    """
+    # Simply call the assimilate method of the EnKF object
+    enkf_obj = EnKF(n_ensemble=n_ensemble, n_variables=x_init.shape[-1], noise_std=noise_std)
+    return enkf_obj.assimilate(
+        m_dyn=m_dyn,
+        observations=observations,
+        obs_op=obs_op,
+        x_init=x_init,
+        dynamics_inputs=dynamics_inputs,
+        static_inputs=static_inputs,
+        background_prior=background_prior,
+        verbose=verbose,
+    )
