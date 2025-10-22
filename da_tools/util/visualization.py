@@ -101,7 +101,7 @@ def plot_ensemble_analysis(
 
     # Plot error spread (standard deviation)
     show_1dseqimg(ensemble_error_std.T, dt=time_step, ax=axes[1], title="Ensemble Error Spread (Standard Deviation)")
-    axes[1].set_xlabel("Time (s)")
+    axes[1].set_xlabel("Time")
 
     plt.tight_layout()
     plt.show()
@@ -129,7 +129,7 @@ def plot_ensemble_analysis(
     # Calculate ensemble spread over time
     ensemble_spread_time = ensemble_std.mean(dim=1)  # Average spread across all variables at each time
     plt.plot(sim_time_axis, ensemble_spread_time, label="Ensemble Spread", linewidth=3, color="red", linestyle="--")
-    plt.xlabel("Time (s)")
+    plt.xlabel("Time")
     plt.ylabel("RMSE")
     plt.title("RMSE Evolution: Ensemble Members vs True State")
     plt.legend()
@@ -168,7 +168,7 @@ def plot_ensemble_analysis(
     # Print error statistics at different time points
     time_points = [50, 100, 150, min(199, len(rmse_ensemble[0]) - 1)]  # Different time indices
     print("\nRMSE at different time points:")
-    print(f"{'Time (s)':<10} {'Member 1':<12} {'Member 2':<12} {'Ens. Mean':<12} {'Spread':<12}")
+    print(f"{'Time':<10} {'Member 1':<12} {'Member 2':<12} {'Ens. Mean':<12} {'Spread':<12}")
     print("-" * 65)
 
     for t_idx in time_points:
