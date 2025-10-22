@@ -10,15 +10,15 @@ from tensordict import TensorDict
 class EnKF:
     """Ensemble Kalman Filter implementation for data assimilation."""
 
-    def __init__(self, n_ensemble, n_variables, noise_std=0.1):
+    def __init__(self, n_members, n_variables, noise_std=0.1):
         """Initialize the EnKF.
 
         Args:
-            n_ensemble (int): Number of ensemble members
+            n_members (int): Number of ensemble members
             n_variables (int): Number of state variables
             noise_std (float): Standard deviation for ensemble perturbations
         """
-        self.n_ensemble = n_ensemble
+        self.n_members = n_members
         self.n_variables = n_variables
         self.noise_std = noise_std
         self.ensemble = None
@@ -27,7 +27,7 @@ class EnKF:
         """Initialize ensemble members with perturbations around initial state.
 
         Args:
-            initial_state (torch.Tensor or State): Initial state vector or State object
+            initial_state (State): Initial state for the ensemble mean
             ensemble_noise_std (float): Standard deviation for initial perturbations
 
         Returns:
@@ -35,25 +35,22 @@ class EnKF:
         """
 
         # Handle both tensor and State inputs
-        if isinstance(initial_state, State):
-            initial_tensor = initial_state.fields["x"].squeeze(0)  # Remove batch dimension if present
-            time_axis = initial_state.time_axis
-        else:
-            initial_tensor = initial_state
-            time_axis = torch.tensor([0.0])  # Default time axis if not provided
+        assert isinstance(initial_state, (State)), "initial_state must be a State"
+
+        initial_tensor = initial_state.fields["x"].squeeze(0)  # Remove batch dimension if present
+        time_axis = initial_state.time_axis
+
         self.ensemble = []
-        for i in range(self.n_ensemble):
+        for i in range(self.n_members):
             noise_perturbation = torch.normal(mean=0.0, std=ensemble_noise_std, size=initial_tensor.shape)
             perturbed_initial = initial_tensor + noise_perturbation
             self.ensemble.append(perturbed_initial)
-        # Stack ensemble memebers: shape (n_ensemble, n_variables)
+        # Stack ensemble members: shape (n_members, n_variables)
         ensemble_tensor = torch.stack(self.ensemble)
-        # Create State object with proper batch dimension
-        # Shape: (n_ensemble, 1, n_variables) - batch, time, variables
-        ensemble_tensor = ensemble_tensor.unsqueeze(1)  # Add time dimension
+
         ensemble_fields = TensorDict(
             x=ensemble_tensor,
-            batch_size=(self.n_ensemble, 1),
+            batch_size=(self.n_members, 1),
         )
         self.ensemble = State(ensemble_fields, time_axis=time_axis)
         return self.ensemble
@@ -103,7 +100,7 @@ class EnKF:
         # Shape: (n_ensemble, 1, n_variables) - batch, time, variables
         current_state_fields = TensorDict(
             x=current_ensemble.unsqueeze(1),  # Add time dimension: (n_ensemble, 1, n_variables)
-            batch_size=(self.n_ensemble, 1),
+            batch_size=(self.n_members, 1),
         )
 
         last_time = self.ensemble.time_axis[-1:]
@@ -133,7 +130,7 @@ class EnKF:
 
         # Update ensemble State object
         ensemble_fields = TensorDict(
-            x=updated_ensemble_fields, batch_size=(self.n_ensemble, updated_ensemble_fields.shape[1])
+            x=updated_ensemble_fields, batch_size=(self.n_members, updated_ensemble_fields.shape[1])
         )
 
         self.ensemble = State(ensemble_fields, time_axis=new_time_axis)
@@ -167,7 +164,7 @@ class EnKF:
 
         # Update each ensemble member
         updated_ensemble = []
-        for i in range(self.n_ensemble):
+        for i in range(self.n_members):
             # Get current ensemble member
             current_member = self.ensemble.fields["x"][i, -1, :]  # Shape: (n_variables,)
 
@@ -228,7 +225,7 @@ class EnKF:
             raise ValueError("x_init must be provided to initialize the ensemble")
 
         if verbose:
-            print(f"Initializing ensemble with {self.n_ensemble} members")
+            print(f"Initializing ensemble with {self.n_members} members")
             print(f"Initial state shape: {x_init.shape}")
 
         self.initialize_ensemble(x_init, ensemble_noise_std=self.noise_std)
@@ -390,7 +387,7 @@ class EnKF:
         if verbose:
             final_mean = current_ensemble.mean(dim=0)
             print("Final ensemble statistics:")
-            print(f"  Number of members: {self.n_ensemble}")
+            print(f"  Number of members: {self.n_members}")
             print(f"  State dimension: {self.n_variables}")
             print(f"  Final spread: {final_spread:.4f}")
             print(f"  Final mean range: [{final_mean.min():.4f}, {final_mean.max():.4f}]")
@@ -428,7 +425,7 @@ def enkf(
     x_init: State = None,
     dynamics_inputs: State = None,
     static_inputs: State = None,
-    n_ensemble: int = 20,
+    n_members: int = 20,
     noise_std: float = 0.1,
     background_prior: Distribution = None,
     verbose: bool = False,
@@ -444,7 +441,7 @@ def enkf(
         obs_op (ObservationSet): Observation operator used to map between system states and observations
         x_init (State): Initial state for the ensemble mean
         dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
-        n_ensemble (int): Number of ensemble members
+        n_members (int): Number of ensemble members
         noise_std (float): Standard deviation for ensemble perturbations
         static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
         background_prior (Distribution): Prior distribution on initial state. Default None.
@@ -453,7 +450,7 @@ def enkf(
     Returns:
     """
     # Simply call the assimilate method of the EnKF object
-    enkf_obj = EnKF(n_ensemble=n_ensemble, n_variables=x_init.shape[-1], noise_std=noise_std)
+    enkf_obj = EnKF(n_members=n_members, n_variables=x_init.fields["x"].shape[-1], noise_std=noise_std)
     return enkf_obj.assimilate(
         m_dyn=m_dyn,
         observations=observations,

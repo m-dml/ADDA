@@ -36,7 +36,7 @@ def show_1dseqimg(
 
 
 def plot_ensemble_analysis(
-    ensemble_trajectories, true_sim, sim_time_axis, time_step, n_ensemble=None, max_members_plot=10
+    ensemble_trajectories, true_sim, sim_time_axis, time_step, n_members=None, max_members_plot=10
 ):
     """Comprehensive ensemble analysis plotting function.
 
@@ -45,15 +45,15 @@ def plot_ensemble_analysis(
         true_sim: True trajectory tensor
         sim_time_axis: Time axis for simulation
         time_step: Time step size
-        n_ensemble: Number of ensemble members (inferred if None)
+        n_members: Number of ensemble members (inferred if None)
         max_members_plot: Maximum number of members to plot in RMSE evolution
     """
 
-    if n_ensemble is None:
-        n_ensemble = len(ensemble_trajectories)
+    if n_members is None:
+        n_members = len(ensemble_trajectories)
 
     # Stack ensemble trajectories for easier processing
-    ensemble_trajectories_tensor = torch.stack(ensemble_trajectories)  # (n_ensemble, time_steps, n_variables)
+    ensemble_trajectories_tensor = torch.stack(ensemble_trajectories)  # (n_members, time_steps, n_variables)
 
     # Calculate ensemble statistics
     ensemble_mean = ensemble_trajectories_tensor.mean(dim=0)  # Mean across ensemble members
@@ -61,8 +61,8 @@ def plot_ensemble_analysis(
 
     # Calculate errors for first 2 ensemble members
     ensemble_errors = []
-    sub_n_ensemble = min(n_ensemble, 2)  # Limit to first 2 members for error plotting
-    for i in range(sub_n_ensemble):
+    sub_n_members = min(n_members, 2)  # Limit to first 2 members for error plotting
+    for i in range(sub_n_members):
         error = ensemble_trajectories[i] - true_sim
         ensemble_errors.append(error)
 
@@ -71,13 +71,13 @@ def plot_ensemble_analysis(
     ensemble_error_std = torch.stack(ensemble_errors).std(dim=0)
 
     # ========== PLOT 1: True trajectory and individual member errors ==========
-    fig, axes = plt.subplots(sub_n_ensemble + 1, 1, figsize=(8, 6))
+    fig, axes = plt.subplots(sub_n_members + 1, 1, figsize=(8, 6))
 
     # Plot true trajectory for reference
     show_1dseqimg(true_sim.T, dt=time_step, ax=axes[0], title="True Trajectory (Reference)")
 
     # Plot errors for each ensemble member
-    for i in range(sub_n_ensemble):
+    for i in range(sub_n_members):
         show_1dseqimg(
             ensemble_errors[i].T,
             dt=time_step,
@@ -87,7 +87,7 @@ def plot_ensemble_analysis(
             center_on_zero=True,
         )
 
-    axes[-1].set_xlabel("Time (s)")
+    axes[-1].set_xlabel("Time")
     plt.tight_layout()
     plt.show()
 
@@ -109,7 +109,7 @@ def plot_ensemble_analysis(
     # ========== PLOT 3: RMSE evolution for all ensemble members ==========
     # Calculate RMSE for each ensemble member vs true trajectory
     rmse_ensemble = []
-    for i in range(n_ensemble):
+    for i in range(n_members):
         rmse = torch.sqrt(((ensemble_trajectories[i] - true_sim) ** 2).mean(dim=1))  # RMSE over space at each time
         rmse_ensemble.append(rmse)
 
@@ -119,7 +119,7 @@ def plot_ensemble_analysis(
     plt.figure(figsize=(8, 4))
 
     # Plot individual member RMSEs (limit number for clarity)
-    n_plot = min(max_members_plot, n_ensemble)
+    n_plot = min(max_members_plot, n_members)
     for i in range(n_plot):
         alpha = 0.6 if n_plot > 5 else 0.8
         plt.plot(sim_time_axis, rmse_ensemble[i], alpha=alpha, label=f"Member {i+1}" if i < 5 else "", linewidth=1)
@@ -145,10 +145,10 @@ def plot_ensemble_analysis(
     print(f"\nFinal RMSE values (at t={sim_time_axis[-1]:.2f}s):")
     print(f"Ensemble mean RMSE: {ensemble_mean_rmse[-1]:.4f}")
     print("Individual member RMSEs:")
-    for i in range(min(5, n_ensemble)):  # Print first 5 members
+    for i in range(min(5, n_members)):  # Print first 5 members
         print(f"  Member {i+1}: {rmse_ensemble[i][-1]:.4f}")
-    if n_ensemble > 5:
-        print(f"  ... and {n_ensemble-5} more members")
+    if n_members > 5:
+        print(f"  ... and {n_members-5} more members")
 
     # Print spread-to-error ratio
     final_spread = ensemble_spread_time[-1]

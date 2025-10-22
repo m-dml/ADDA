@@ -12,13 +12,13 @@ class TestEnKF:
     @pytest.fixture
     def basic_setup(self):
         """Basic setup for EnKF tests."""
-        n_ensemble = 10
+        n_members = 10
         n_variables = 5
         n_time_steps = 3
         noise_std = 0.1
 
         # Create EnKF object
-        enkf_obj = EnKF(n_ensemble=n_ensemble, n_variables=n_variables, noise_std=noise_std)
+        enkf_obj = EnKF(n_members=n_members, n_variables=n_variables, noise_std=noise_std)
 
         # Create initial state
         initial_state = torch.randn(n_variables)
@@ -33,7 +33,6 @@ class TestEnKF:
             ),
             time_axis=torch.arange(0, n_time_steps * 0.1 - 0.1, 0.1),
         )
-        x_init = torch.randn(n_variables)
         # Create time axis
         dt = 0.1
         time_axis = torch.arange(0, n_time_steps * dt - dt, dt)
@@ -41,7 +40,7 @@ class TestEnKF:
         return {
             "enkf_obj": enkf_obj,
             "x_init": x_init,
-            "n_ensemble": n_ensemble,
+            "n_members": n_members,
             "n_variables": n_variables,
             "n_time_steps": n_time_steps,
             "noise_std": noise_std,
@@ -100,7 +99,7 @@ class TestEnKF:
         setup = basic_setup
         enkf_obj = setup["enkf_obj"]
 
-        assert enkf_obj.n_ensemble == setup["n_ensemble"]
+        assert enkf_obj.n_members == setup["n_members"]
         assert enkf_obj.n_variables == setup["n_variables"]
         assert enkf_obj.noise_std == setup["noise_std"]
         assert enkf_obj.ensemble is None  # Not initialized yet
@@ -115,7 +114,7 @@ class TestEnKF:
         ensemble_state = enkf_obj.initialize_ensemble(x_init, ensemble_noise_std=0.1)
 
         # Check shapes
-        assert ensemble_state.fields["x"].shape == (setup["n_ensemble"], 1, setup["n_variables"])
+        assert ensemble_state.fields["x"].shape == (setup["n_members"], 1, setup["n_variables"])
         assert enkf_obj.ensemble is not None
 
         # Check that ensemble members are different (due to noise)
@@ -212,13 +211,13 @@ class TestEnKF:
         )
 
         # Check ensemble result
-        assert enkf_result.fields["x"].shape == (setup["n_ensemble"], n_steps, setup["n_variables"])
+        assert enkf_result.fields["x"].shape == (setup["n_members"], n_steps, setup["n_variables"])
 
     def test_enkf_function(self, basic_setup, mock_observations, linear_dynamics):
         """Test the standalone enkf_assimilate function."""
         setup = basic_setup
         x_init = setup["x_init"]
-        n_ensemble = setup["n_ensemble"]
+        n_members = setup["n_members"]
         noise_std = setup["noise_std"]
         observations, obs_op = mock_observations
 
@@ -230,13 +229,13 @@ class TestEnKF:
             observations=observations,
             obs_op=obs_op,
             x_init=x_init,
-            n_ensemble=n_ensemble,
+            n_members=n_members,
             noise_std=noise_std,
             verbose=False,
         )
 
         # Check results
-        assert enkf_result.fields["x"].shape == (n_ensemble, n_steps, setup["n_variables"])
+        assert enkf_result.fields["x"].shape == (n_members, n_steps, setup["n_variables"])
 
     def test_get_ensemble_statistics(self, basic_setup):
         """Test ensemble statistics computation."""
@@ -260,7 +259,7 @@ class TestEnKF:
         # Check shapes
         assert stats["mean"].shape == (setup["n_variables"],)
         assert stats["std"].shape == (setup["n_variables"],)
-        assert stats["members"].shape == (setup["n_ensemble"], setup["n_variables"])
+        assert stats["members"].shape == (setup["n_members"], setup["n_variables"])
         assert isinstance(stats["spread"], torch.Tensor)
 
     def test_error_handling(self, basic_setup):
@@ -344,11 +343,16 @@ class TestEnKFIntegration:
     def test_lorenz96_like_system(self, mock_observations_integration):
         """Test EnKF with a Lorenz-96 like system using realistic observations."""
         n_variables = 10
-        n_ensemble = 20
+        n_members = 20
         n_steps = 10
         noise_std = 0.01
         # Create initial state as 1D tensor (will be converted to State in assimilate method)
-        x_init = torch.randn(n_variables)
+        x_init = State(
+            TensorDict(
+                x=torch.randn(1, 1, n_variables),  # Shape: (1, 1, n_variables)
+                batch_size=(1, 1),
+            )
+        )
 
         # Get observations and observation operator from fixture
         observations, obs_op = mock_observations_integration
@@ -356,8 +360,8 @@ class TestEnKFIntegration:
         # Simple nonlinear dynamics (approximating Lorenz-96)
         def nonlinear_dynamics(x: State, dt: float, dynamics_inputs=None, static_inputs=None):
             # Extract current state from all ensemble members
-            # x.fields["x"] shape: (n_ensemble, 1, n_variables)
-            x_current = x.fields["x"][:, -1, :]  # Shape: (n_ensemble, n_variables)
+            # x.fields["x"] shape: (n_members, 1, n_variables)
+            x_current = x.fields["x"][:, -1, :]  # Shape: (n_members, n_variables)
 
             # Simple nonlinear update (not exact Lorenz-96 but similar structure)
             # Apply to all ensemble members simultaneously
@@ -369,9 +373,9 @@ class TestEnKFIntegration:
             x_new += dt * 0.01 * x_shifted
 
             # Create new State with proper batch dimensions
-            # x_new shape: (n_ensemble, n_variables)
-            # Add time dimension: (n_ensemble, 1, n_variables)
-            new_fields = TensorDict(x=x_new.unsqueeze(1), batch_size=(x_new.shape[0], 1))  # (n_ensemble, 1)
+            # x_new shape: (n_members, n_variables)
+            # Add time dimension: (n_members, 1, n_variables)
+            new_fields = TensorDict(x=x_new.unsqueeze(1), batch_size=(x_new.shape[0], 1))  # (n_members, 1)
 
             # Update time
             if x.time_axis is not None:
@@ -390,7 +394,7 @@ class TestEnKFIntegration:
             observations=observations,  # From fixture
             obs_op=obs_op,  # From fixture
             x_init=x_init,
-            n_ensemble=n_ensemble,
+            n_members=n_members,
             noise_std=noise_std,
             verbose=False,
         )
