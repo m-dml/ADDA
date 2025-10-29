@@ -78,10 +78,13 @@ def weighted_sse(x: TensorDict, mu: TensorDict, sigma: TensorDict = None) -> Ten
     nbatchdims = wsse.ndim
     z = x - mu if sigma is None else (x - mu) / sigma
     zsq = z * z
-    wsse = torch.zeros(x.batch_size)
+    wsse = None
     for k, v in z.items():
         dims = tuple(range(nbatchdims, v.ndim))
-        wsse += zsq[k].sum(dim=dims)
+        if wsse is None:
+            wsse = zsq[k].sum(dim=dims)
+        else:
+            wsse += zsq[k].sum(dim=dims)
     return wsse
 
 

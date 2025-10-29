@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from textwrap import indent
 
 from da_tools.system.state import State
 from da_tools.util.data import as_TensorDict
@@ -88,3 +89,8 @@ class DiagonalGaussian(Distribution):
             DiagonalGaussian: indexed distribution
         """
         return DiagonalGaussian(self.mu[key], self.sigma[key])
+
+    def __repr__(self) -> str:
+        string_mu = indent(f"mu: {self.mu}", 4 * " ")
+        string_sigma = indent(f"sigma: {self.sigma}", 4 * " ")
+        return f"{type(self).__name__}(\n{string_mu}\n{string_sigma})"

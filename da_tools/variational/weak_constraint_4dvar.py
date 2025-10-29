@@ -11,6 +11,7 @@ from da_tools.variational.base import process_4dvar_inputs, sliding_window_4dvar
 from tensordict import TensorDict
 from torch import Tensor
 from torch.nn.modules.loss import _Loss
+from torch.optim.lr_scheduler import LRScheduler
 from torch.optim.optimizer import Optimizer
 
 
@@ -69,12 +70,12 @@ class WC4DVarLoss(_Loss):
         x0, x1 = self.x[:, :-1], self.x[:, 1:]
         x1_pred = self.m_dyn(x0, self.dt, dynamic_inputs=self.dynamic_inputs, static_inputs=self.static_inputs)
 
-        logp = (
-            Tensor([0.0]) if self.background_prior is None else self.background_prior.log_prob(self.x[:, :1]).squeeze(1)
-        )
+        logp = 0 if self.background_prior is None else self.background_prior.log_prob(self.x[:, :1]).squeeze(1)
         # logp now has only a single singleton batch dimension
 
-        logp = logp + self.obs_op.log_prob(self.x, self.observations)
+        logp = logp + self.obs_op.log_prob(self.x, self.observations).reshape(
+            1,
+        )
         logp += self.alpha * self.model_error_distribs.log_prob(x1_pred.fields - x1.fields).sum(
             axis=1
         )  # sum over time axis
@@ -94,6 +95,8 @@ def wc4dvar_single_window(
     background_prior: Distribution = None,
     optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
+    scheduler_class: Type[LRScheduler] = None,
+    scheduler_pars: dict = None,
     n_steps: int = 10,
     verbose: bool = False,
     check_inputs: bool = True,
@@ -141,7 +144,16 @@ def wc4dvar_single_window(
         background_prior=background_prior,
     )
 
-    fields = optimize(loss, x_init.fields, optimizer_class, optimizer_pars, n_steps, verbose)
+    fields = optimize(
+        loss,
+        x_init.fields,
+        optimizer_class,
+        optimizer_pars,
+        scheduler_class,
+        scheduler_pars,
+        n_steps=n_steps,
+        verbose=verbose,
+    )
     return State(fields, time_axis=x_init.time_axis)
 
 
