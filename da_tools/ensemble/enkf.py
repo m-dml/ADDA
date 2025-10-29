@@ -239,12 +239,6 @@ class EnKF:
                 f"Cannot determine time step for assimilation."
             )
 
-        dt = obs_op.time_axis[1] - obs_op.time_axis[0]
-
-        if verbose:
-            print(f"Starting EnKF assimilation for {observation_time_steps} time steps with dt={dt:.4f}")
-            print(f"Observation operator time axis length: {len(obs_op.time_axis)}")
-
         # Store initial ensemble state
         current_ensemble = self.ensemble.fields["x"][:, -1, :].squeeze(1)  # Shape: (n_ensemble, n_variables)
 
@@ -252,7 +246,9 @@ class EnKF:
             initial_spread = current_ensemble.std(dim=0).mean()
             print(f"Initial ensemble spread: {initial_spread:.4f}")
 
-        for t_idx in range(obs_op.time_axis.shape[0]):
+        for t_idx in range(len(obs_op.time_axis)):
+            dt = obs_op.time_axis[t_idx+1] - obs_op.time_axis[t_idx] if t_idx < len(obs_op.time_axis)-1 \
+            else obs_op.time_axis[t_idx] - obs_op.time_axis[t_idx-1]
             # for t in range(observation_time_steps):
             # Progress reporting based on verbose flag
             if verbose:
