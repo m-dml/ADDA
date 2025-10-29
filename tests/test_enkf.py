@@ -307,6 +307,7 @@ class TestEnKF:
         captured = capsys.readouterr()
         assert "Initializing ensemble" in captured.out
 
+
 class TestEnKFIntegration:
     """Integration tests for EnKF with realistic scenarios."""
 
