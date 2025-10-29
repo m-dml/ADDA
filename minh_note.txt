@@ -1,5 +1,0 @@
-1. File test_variational.py
-obs_ops = [RandomMaskedIidGaussianObsOp(state_shape, noise_sd, p_obs) for _ in range(T)]
--> This is the function RandomMaskedIidGaussianObsOp() but the name of this function sounds like a class
-
-2. Currently, we don't store the observation time. We assumed we observe in every time step
