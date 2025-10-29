@@ -9,7 +9,7 @@ from da_tools.observation.data import (
     ObservationSet,
 )
 from da_tools.system.state import State
-from da_tools.util.mask import mask_like, mask_state
+from da_tools.util.mask import mask_like, mask_like_from_tensor, mask_state
 from da_tools.util.state_space import same_shape, weighted_sse
 from tensordict import TensorDict
 from torch import full_like, Tensor
@@ -245,6 +245,62 @@ def expand_sigma(sigma: Union[float, Tensor, dict, TensorDict], state_shape: Uni
     return sigma
 
 
+def noisy_obs_from_mask(
+    x: Union[State, Tensor],
+    obs_noise_sd: Union[State, Tensor, float, int, Dict],
+    mask_t: Union[Tensor, TensorDict],
+    time_axis=None,
+) -> Tuple:
+    """Generates noisy observations from system state sequence, using the provided mask and noise standard deviation.
+
+    Args:
+        x (Union[State, Tensor]): a complete state sequence
+        obs_noise_sd (Union[State, Tensor, float, int, Dict]): standard deviation of the observation noise
+        mask_t (Union[Tensor, TensorDict]): a Tensor containing either boolean values
+            or floating values representing the probability of observation for every variable and time step
+
+    Returns:
+        x: input state sequence, converted to State class
+        obs_op: observation operator
+        obs: observations
+    """
+    if type(mask_t) not in [Tensor, TensorDict]:
+        raise TypeError(f"Invalid type for mask_t: {type(mask_t)}")
+    if isinstance(obs_noise_sd, int):
+        obs_noise_sd = float(obs_noise_sd)
+    if isinstance(x, Tensor):
+        if isinstance(obs_noise_sd, float):
+            obs_noise_sd = full_like(x, obs_noise_sd)
+        x, obs_noise_sd = State(x, time_axis=time_axis), State(obs_noise_sd, time_axis=time_axis)
+    elif isinstance(x, State):
+        assert time_axis is None, "time_axis cannot be specified when x is a State"
+        if isinstance(obs_noise_sd, float) or isinstance(obs_noise_sd, dict):
+            obs_noise_sd = x.detach().clone().fill_(obs_noise_sd)
+        else:
+            assert isinstance(obs_noise_sd, State), "sigma must be float, dict or State when x is a State"
+            assert same_shape(
+                x, obs_noise_sd
+            ), f"shape mismatch: got x.shape={x.shape} and obs_noise_sd.shape={obs_noise_sd.shape}"
+            assert torch.all(
+                x.time_axis == obs_noise_sd.time_axis
+            ), f"time axis mismatch: got x.time_axis={x.time_axis} and obs_noise_sd.time_axis={obs_noise_sd.time_axis}"
+    else:
+        raise TypeError(f"Invalid type for x: {type(x)}")
+    # x should now be a State
+    if isinstance(mask_t, Tensor):
+        assert (
+            len(x.fields.keys()) == 1
+        ), "mask_t cannot be a Tensor when x has several fields, use a TensorDict instead"
+        mask_t = TensorDict({field: mask_t for field in x.fields.keys()})
+    mask = mask_like_from_tensor(x, mask_t)
+    print(mask)
+    obs_op = MaskedIidGaussianObsOp(mask, obs_noise_sd)
+
+    obs = obs_op.sample(x)
+
+    return x, obs_op, obs
+
+
 def random_sparse_noisy_obs(
     x: Union[State, Tensor],
     obs_noise_sd: Union[State, Tensor, float, int, Dict],
@@ -257,7 +313,8 @@ def random_sparse_noisy_obs(
     Args:
         x (Union[State, Tensor]): a complete state sequence
         obs_noise_sd (Union[State, Tensor, float, int, Dict]): standard deviation of the observation noise
-        p_obs (Union[Tensor, float, Dict]): proportion of observed variables
+        p_obs (Union[float, Dict]): proportion of observed variables
+        : if provided, it is used instead of p_obs to define the mask.
         time_axis (_type_, optional): time axis associated to the state sequence. Defaults to None.
         contant_obs_count_per_step: if this is true, enforces that the number of observed variables remains the same
           for each time step. Assumes first axis is time. Defaults to True.

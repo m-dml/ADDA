@@ -28,13 +28,14 @@ def mask_like(
     """Generate mask like State object.
 
     Args:
-        x (State): _description_
-        p_obs (Dict): _description_
-        constant_obs_count_per_step (bool, optional): _description_. Defaults to True.
-        constant_obs_count (bool, optional): _description_. Defaults to True.
+        x (State): the state from which the size and batch axis are used as reference for the output
+        p_obs (Dict): a dictionary containing instructions on how to build the mask for each field of x
+        constant_obs_count_per_step (bool, optional): If True, ensures that every time step has
+            the same number of masked variables.
+        constant_obs_count (bool, optional): If True, ensures that the global number of masked variables is fixed.
 
     Returns:
-        State: _description_
+        State: a state with binary tensor fields, representing a mask with the same fields and time axis as the input x
     """
     m = TensorDict(batch_size=x.fields.batch_size)
     for key, val in x.fields.items():
@@ -47,9 +48,31 @@ def mask_like(
     return State(m, x.time_axis)
 
 
+def mask_like_from_tensor(
+    x: State,
+    td_mask: Dict,
+) -> State:
+    """Generate mask like State object using the observation proportions in td_mask.
+
+    Args:
+        x (State): the state from which the size and batch axis are used as reference for the output
+        td_mask (Dict): a dictionary (or TensorDict) containing observation probabilities for each field of x
+
+    Returns:
+        State: a state with binary tensor fields, representing a mask with the same fields and time axis as the input x
+    """
+    m = TensorDict(batch_size=x.fields.batch_size)
+    for key, val in x.fields.items():
+        m[key] = generate_mask_from_tensor(
+            val.shape,
+            td_mask[key],
+        )
+    return State(m, x.time_axis)
+
+
 def generate_mask(
     shape: Union[torch.Size, List, Tuple],
-    p_obs: Union[float, Tensor],
+    p_obs: float,
     constant_obs_count_per_step: bool = True,
     constant_obs_count: bool = True,
 ) -> Union[TensorDict, Tensor]:
@@ -65,12 +88,7 @@ def generate_mask(
           It can still vary for each time step. Applied only if constant_obs_per_step is False.
     """
     shape = torch.Size(shape)
-    if isinstance(p_obs, Tensor):
-        # FIXME: we might want to add support for float tensors
-        # to handle cases where different times/variables have different obs proportions
-        assert p_obs.dtype == torch.bool, f"non-boolean Tensors are not supported for input p_obs, got {p_obs.dtype}"
-        mask = p_obs.reshape(shape)
-    elif constant_obs_count_per_step:
+    if constant_obs_count_per_step:
         field_dim = shape[1:].numel()
         n_obs_per_step = int(field_dim * p_obs)
         shape_flat = (shape[0], field_dim)
@@ -85,4 +103,26 @@ def generate_mask(
         mask = mask[torch.randperm(field_dim)].reshape(shape)
     else:
         mask = torch.rand(shape) < p_obs
+    return mask
+
+
+def generate_mask_from_tensor(shape: Union[torch.Size, List, Tuple], t_mask: Tensor) -> Union[TensorDict, Tensor]:
+    """Generates a mask for a State object with batch and time axes shared across all fields. If t_mask is a boolean
+    Tensor then it deterministically builds the mask, otherwise its elements are interpreted as probablities of
+    observation.
+
+    Args:
+        shape: the shape of the mask
+        t_mask: a binary tensor used to build the mask
+    """
+    shape = torch.Size(shape)
+    assert isinstance(t_mask, Tensor), "argument 't_mask' must be a Tensor"
+    if t_mask.dtype == torch.bool:
+        mask = t_mask.reshape(shape)
+    else:
+        assert (
+            torch.min(t_mask) >= 0 and torch.max(t_mask) <= 1
+        ), f"elements of t_mask must be between 0 and 1 but are between {torch.min(t_mask)} and {torch.max(t_mask)}"
+        uniform_samples = torch.rand_like(t_mask)
+        mask = (t_mask > uniform_samples).reshape(shape)
     return mask
