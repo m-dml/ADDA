@@ -213,9 +213,7 @@ class EnKF:
             verbose (bool): If True, print detailed progress and diagnostic information
 
         Returns:
-            tuple: (ensemble_state, ensemble_mean) where:
-                - ensemble_state (State): Full ensemble State object with history
-                - ensemble_mean (torch.Tensor): Final ensemble mean vector
+            - ensemble_state (State): Full ensemble State object with history (Default option)
         """
         # Initialize ensemble
         if x_init is None:
