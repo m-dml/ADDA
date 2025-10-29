@@ -15,10 +15,10 @@ class TestEnKF:
         n_members = 10
         n_variables = 5
         n_time_steps = 3
-        noise_std = 0.1
+        initial_ensemble_std = 1.0
 
         # Create EnKF object
-        enkf_obj = EnKF(n_members=n_members, n_variables=n_variables, noise_std=noise_std)
+        enkf_obj = EnKF(n_members=n_members, n_variables=n_variables, initial_ensemble_std=initial_ensemble_std)
 
         # Create initial state
         initial_state = torch.randn(n_variables)
@@ -43,7 +43,7 @@ class TestEnKF:
             "n_members": n_members,
             "n_variables": n_variables,
             "n_time_steps": n_time_steps,
-            "noise_std": noise_std,
+            "initial_ensemble_std": initial_ensemble_std,
             "dt": dt,
             "time_axis": time_axis,
             "x": x,
@@ -68,7 +68,7 @@ class TestEnKF:
 
         # Use the same parameters as in your notebook
         noise_amplitude = 1.0  # observation noise s.d.
-        p_obs = 0.25  # 75% of the variables are masked (25% observed)
+        p_obs = 0.8  # 80% of the variables are masked (20% observed)
 
         # Use the random_sparse_noisy_obs function
         groundtruth, obs_op, observations = random_sparse_noisy_obs(true_ts, noise_amplitude, p_obs)
@@ -101,7 +101,7 @@ class TestEnKF:
 
         assert enkf_obj.n_members == setup["n_members"]
         assert enkf_obj.n_variables == setup["n_variables"]
-        assert enkf_obj.noise_std == setup["noise_std"]
+        assert enkf_obj.initial_ensemble_std == setup["initial_ensemble_std"]
         assert enkf_obj.ensemble is None  # Not initialized yet
 
     def test_ensemble_initialization(self, basic_setup):
@@ -111,7 +111,7 @@ class TestEnKF:
         x_init = setup["x_init"]
 
         # Initialize ensemble
-        ensemble_state = enkf_obj.initialize_ensemble(x_init, ensemble_noise_std=0.1)
+        ensemble_state = enkf_obj.initialize_ensemble(x_init)
 
         # Check shapes
         assert ensemble_state.fields["x"].shape == (setup["n_members"], 1, setup["n_variables"])
@@ -148,7 +148,7 @@ class TestEnKF:
         x_init = setup["x_init"]
 
         # Initialize ensemble
-        enkf_obj.initialize_ensemble(x_init, ensemble_noise_std=0.01)
+        enkf_obj.initialize_ensemble(x_init)
         initial_ensemble = enkf_obj.ensemble.fields["x"].clone()
 
         # Perform forecast step
@@ -171,7 +171,7 @@ class TestEnKF:
         x_init = setup["x_init"]
         observations, obs_op = mock_observations
         # Initialize ensemble
-        enkf_obj.initialize_ensemble(x_init, ensemble_noise_std=0.1)
+        enkf_obj.initialize_ensemble(x_init)
 
         # Get H matrix for first time step
         H_state = obs_op.linearize(idx_time=0)
@@ -218,7 +218,7 @@ class TestEnKF:
         setup = basic_setup
         x_init = setup["x_init"]
         n_members = setup["n_members"]
-        noise_std = setup["noise_std"]
+        initial_ensemble_std = setup["initial_ensemble_std"]
         observations, obs_op = mock_observations
 
         n_steps = 3
@@ -230,7 +230,7 @@ class TestEnKF:
             obs_op=obs_op,
             x_init=x_init,
             n_members=n_members,
-            noise_std=noise_std,
+            initial_ensemble_std=initial_ensemble_std,
             verbose=False,
         )
 
@@ -244,7 +244,7 @@ class TestEnKF:
         x_init = setup["x_init"]
 
         # Initialize ensemble
-        enkf_obj.initialize_ensemble(x_init, ensemble_noise_std=0.1)
+        enkf_obj.initialize_ensemble(x_init)
 
         # Get statistics
         stats = enkf_obj.get_ensemble_statistics()
@@ -268,7 +268,7 @@ class TestEnKF:
         enkf_obj = setup["enkf_obj"]
 
         # Test initialization without observations
-        with pytest.raises(AttributeError, match="object has no attribute 'state'"):
+        with pytest.raises(ValueError, match="x_init must be provided to initialize the ensemble"):
             enkf_obj.assimilate(m_dyn=lambda x, dt, di, si: x, observations=None, obs_op=None, x_init=None)
 
     def test_ensemble_convergence(self, basic_setup, mock_observations, linear_dynamics):
@@ -305,7 +305,7 @@ class TestEnKF:
 
         # Check that verbose output was printed
         captured = capsys.readouterr()
-        assert "Initializing ensemble" in captured.out
+        assert "Final ensemble statistics" in captured.out
 
 
 class TestEnKFIntegration:
@@ -343,7 +343,7 @@ class TestEnKFIntegration:
         n_variables = 10
         n_members = 20
         n_steps = 10
-        noise_std = 0.01
+        initial_ensemble_std = 0.01
         # Create initial state as 1D tensor (will be converted to State in assimilate method)
         x_init = State(
             TensorDict(
@@ -393,7 +393,7 @@ class TestEnKFIntegration:
             obs_op=obs_op,  # From fixture
             x_init=x_init,
             n_members=n_members,
-            noise_std=noise_std,
+            initial_ensemble_std=initial_ensemble_std,
             verbose=False,
         )
 
