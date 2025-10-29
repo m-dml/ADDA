@@ -148,6 +148,76 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             sample_points=self.sample_points,
         )
 
+    def linearize(self, idx_time: int) -> State:
+        """Linearize the observation operator at a specific time index.
+
+        Args:
+            idx_time (int): Time index to linearize at
+
+        Returns:
+            State: State object containing H matrix for the specified time step
+        """
+        n_variables = self.mask.fields["x"].shape[2]
+
+        # Ensure index is within bounds
+        max_time_idx = self.mask.fields["x"].shape[1] - 1
+        if idx_time > max_time_idx:
+            print(f"Warning: Time index {idx_time} out of bounds, using last available index {max_time_idx}")
+            idx_time = max_time_idx
+        elif idx_time < 0:
+            print(f"Warning: Time index {idx_time} is negative, using index 0")
+            idx_time = 0
+
+        # Extract mask for the specified time step
+        try:
+            mask_t = self.mask.fields["x"][0, idx_time, :]  # Shape: (n_variables,)
+            mask_t = mask_t.squeeze()
+        except IndexError as e:
+            print(f"Error accessing mask at index {idx_time}: {e}")
+            print(f"Mask shape: {self.mask.fields['x'].shape}")
+            print(f"Available time indices: 0 to {self.mask.fields['x'].shape[1]-1}")
+            # Fallback to first time step
+            mask_t = self.mask.fields["x"][0, 0, :].squeeze()
+            idx_time = 0
+
+        # Count number of observations at this time step
+        n_obs_t = mask_t.sum().item()
+
+        # Create H matrix
+        if n_obs_t > 0:
+            # Get indices of observed variables
+            observed_indices = torch.where(mask_t)[0]  # Get indices of True values
+            H_t = torch.zeros(n_obs_t, n_variables, dtype=torch.float32)
+            H_t[torch.arange(n_obs_t), observed_indices] = 1.0
+        else:
+            # No observations - create empty matrix
+            H_t = torch.zeros(0, n_variables, dtype=torch.float32)
+
+        # # Create H matrix
+        # if n_obs_t > 0:
+        #     H_t = torch.zeros(n_obs_t, n_variables, dtype=torch.float32)
+        #     obs_idx = 0
+        #     for var_idx in range(n_variables):
+        #         if mask_t[var_idx].item():  # Convert tensor to Python bool
+        #             H_t[obs_idx, var_idx] = 1.0
+        #             obs_idx += 1
+        # else:
+        #     # No observations - create empty matrix
+        #     H_t = torch.zeros(0, n_variables, dtype=torch.float32)
+
+        # Create TensorDict with proper batch structure
+        # Shape: (1, 1, n_obs, n_variables) to match expected indexing H_t = H_state.fields['x'][0, 0, :, :]
+        H_tensor = H_t.unsqueeze(0).unsqueeze(0)
+
+        H_fields = TensorDict(x=H_tensor, batch_size=(1, 1))
+
+        # Create time axis for the result using the specified time index
+        result_time_axis = None
+        if self.time_axis is not None and idx_time < len(self.time_axis):
+            result_time_axis = self.time_axis[idx_time : idx_time + 1]  # Single time point
+
+        return State(H_fields, time_axis=result_time_axis)
+
 
 def expand_sigma(sigma: Union[float, Tensor, dict, TensorDict], state_shape: Union[torch.Size, List, Tuple, Dict]):
     """Expand inputs to match a TensorDict.
