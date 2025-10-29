@@ -428,7 +428,7 @@ def enkf(
     dynamics_inputs: State = None,
     static_inputs: State = None,
     n_members: int = 20,
-    noise_std: float = 0.1,
+    noise_std: float = 1.0,
     verbose: bool = False,
 ) -> tuple:
     """Perform ensemble Kalman filter data assimilation using EnKF.assimilate() method.
