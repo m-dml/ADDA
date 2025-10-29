@@ -185,15 +185,25 @@ class MaskedIidGaussianObsOp(ObservationOperator):
 
         # Create H matrix
         if n_obs_t > 0:
+            # Get indices of observed variables
+            observed_indices = torch.where(mask_t)[0]  # Get indices of True values
             H_t = torch.zeros(n_obs_t, n_variables, dtype=torch.float32)
-            obs_idx = 0
-            for var_idx in range(n_variables):
-                if mask_t[var_idx].item():  # Convert tensor to Python bool
-                    H_t[obs_idx, var_idx] = 1.0
-                    obs_idx += 1
+            H_t[torch.arange(n_obs_t), observed_indices] = 1.0
         else:
             # No observations - create empty matrix
             H_t = torch.zeros(0, n_variables, dtype=torch.float32)
+
+        # # Create H matrix
+        # if n_obs_t > 0:
+        #     H_t = torch.zeros(n_obs_t, n_variables, dtype=torch.float32)
+        #     obs_idx = 0
+        #     for var_idx in range(n_variables):
+        #         if mask_t[var_idx].item():  # Convert tensor to Python bool
+        #             H_t[obs_idx, var_idx] = 1.0
+        #             obs_idx += 1
+        # else:
+        #     # No observations - create empty matrix
+        #     H_t = torch.zeros(0, n_variables, dtype=torch.float32)
 
         # Create TensorDict with proper batch structure
         # Shape: (1, 1, n_obs, n_variables) to match expected indexing H_t = H_state.fields['x'][0, 0, :, :]

@@ -2,7 +2,6 @@ from typing import Callable
 
 import torch
 from da_tools.observation.data import ObservationSet
-from da_tools.probability.distributions import Distribution
 from da_tools.system.state import State
 from tensordict import TensorDict
 
@@ -40,13 +39,16 @@ class EnKF:
         initial_tensor = initial_state.fields["x"].squeeze(0)  # Remove batch dimension if present
         time_axis = initial_state.time_axis
 
-        self.ensemble = []
-        for i in range(self.n_members):
-            noise_perturbation = torch.normal(mean=0.0, std=ensemble_noise_std, size=initial_tensor.shape)
-            perturbed_initial = initial_tensor + noise_perturbation
-            self.ensemble.append(perturbed_initial)
-        # Stack ensemble members: shape (n_members, n_variables)
-        ensemble_tensor = torch.stack(self.ensemble)
+        # Generate all noise perturbations at once using vectorized operations
+        # Shape: (n_members, *initial_tensor.shape)
+        noise_shape = (self.n_members,) + initial_tensor.shape
+        noise_perturbations = torch.normal(mean=0.0, std=ensemble_noise_std, size=noise_shape)
+
+        # Create ensemble by broadcasting and adding noise to initial state
+        # initial_tensor shape: (time_steps, n_variables)
+        # noise_perturbations shape: (n_members, time_steps, n_variables)
+        # Result shape: (n_members, time_steps, n_variables)
+        ensemble_tensor = initial_tensor.unsqueeze(0) + noise_perturbations
 
         ensemble_fields = TensorDict(
             x=ensemble_tensor,
@@ -162,32 +164,33 @@ class EnKF:
         # Compute Kalman gain using the provided function
         K = self.compute_kalman_gain(X, H, R, no_B=True, no_inverse=True)  # Shape: (n_variables, n_obs)
 
-        # Update each ensemble member
-        updated_ensemble = []
-        for i in range(self.n_members):
-            # Get current ensemble member
-            current_member = self.ensemble.fields["x"][i, -1, :]  # Shape: (n_variables,)
+        # Generate perturbed observations for all ensemble members at once
+        # Create standard normal noise and scale it
+        obs_std = torch.sqrt(torch.diag(R))  # Shape: (n_obs,)
+        # Generate standard normal noise: (n_members, n_obs)
+        standard_noise = torch.randn(self.n_members, len(obs_data))
+        # Scale by observation standard deviations
+        obs_noise_matrix = standard_noise * obs_std.unsqueeze(0)  # Broadcasting: (n_members, n_obs)
 
-            # Generate perturbed observations
-            obs_noise = torch.normal(mean=0.0, std=torch.sqrt(torch.diag(R)))
-            y_pert = obs_data + obs_noise
+        # Broadcast observations and add noise for all ensemble members
+        # obs_data shape: (n_obs,) -> (1, n_obs) -> (n_ensemble, n_obs)
+        y_pert_matrix = obs_data.unsqueeze(0) + obs_noise_matrix  # Shape: (n_ensemble, n_obs)
+        # Compute innovations for all ensemble members at once
+        # H @ X.T gives observation predictions for all members: (n_obs, n_ensemble)
+        # We need (n_ensemble, n_obs), so we use X @ H.T
+        H_X = X @ H.T  # Shape: (n_ensemble, n_obs)
+        innovations = y_pert_matrix - H_X  # Shape: (n_ensemble, n_obs)
+        # Update all ensemble members at once
+        # K @ innovations.T gives updates for all members: (n_variables, n_ensemble)
+        # We need (n_ensemble, n_variables), so we use innovations @ K.T
+        updates = innovations @ K.T  # Shape: (n_ensemble, n_variables)
+        updated_ensemble = X + updates  # Shape: (n_ensemble, n_variables)
 
-            # Compute innovation
-            innovation = y_pert - H @ current_member  # Shape: (n_obs,)
-
-            # Update ensemble member
-            updated_member = current_member + K @ innovation
-            updated_ensemble.append(updated_member)
-
-        # Update self.ensemble as a State object
-        # Stack updated members: shape (n_ensemble, n_variables)
-        updated_tensor = torch.stack(updated_ensemble)
-
-        # Update the last time step of self.ensemble.fields['x'] with updated_tensor
-        self.ensemble.fields["x"][:, -1, :] = updated_tensor
+        # Update the last time step of self.ensemble.fields['x'] with updated_ensemble
+        self.ensemble.fields["x"][:, -1, :] = updated_ensemble
 
         # Return updated ensemble as tensor for compatibility
-        return updated_tensor  # Shape: (n_ensemble, n_variables)
+        return updated_ensemble  # Shape: (n_ensemble, n_variables)
 
     def assimilate(
         self,
@@ -197,7 +200,6 @@ class EnKF:
         x_init: State = None,
         dynamics_inputs: State = None,
         static_inputs: State = None,
-        background_prior: Distribution = None,
         verbose: bool = False,
     ) -> tuple:
         """Main EnKF assimilation method.
@@ -209,7 +211,6 @@ class EnKF:
             x_init (State): Initial state for the ensemble mean
             dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
             static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
-            background_prior (Distribution): Prior distribution on initial state. Default None.
             verbose (bool): If True, print detailed progress and diagnostic information
 
         Returns:
@@ -251,15 +252,16 @@ class EnKF:
             initial_spread = current_ensemble.std(dim=0).mean()
             print(f"Initial ensemble spread: {initial_spread:.4f}")
 
-        for t in range(observation_time_steps):
+        for t_idx in range(obs_op.time_axis.shape[0]):
+            # for t in range(observation_time_steps):
             # Progress reporting based on verbose flag
             if verbose:
-                print(f"=== Assimilation step {t+1}/{observation_time_steps} ===")
-            elif t % 100 == 0 or t < 5:  # Reduced output when not verbose
-                print(f"Assimilation step {t+1}/{observation_time_steps}")
+                print(f"=== Assimilation step {t_idx+1}/{observation_time_steps} ===")
+            elif t_idx % 100 == 0 or t_idx < 5:  # Reduced output when not verbose
+                print(f"Assimilation step {t_idx+1}/{observation_time_steps}")
 
             # Forecast step using m_dyn (except for first iteration)
-            if t > 0:
+            if t_idx > 0:
                 try:
                     if verbose:
                         print(f"  Performing forecast step with dt={dt:.4f}")
@@ -272,7 +274,7 @@ class EnKF:
                         print(f"  Forecast ensemble spread: {forecast_spread:.4f}")
 
                 except Exception as e:
-                    error_msg = f"Forecast step failed at t={t}: {e}"
+                    error_msg = f"Forecast step failed at t={t_idx}: {e}"
                     if verbose:
                         print(f"  ERROR: {error_msg}")
                     else:
@@ -282,16 +284,16 @@ class EnKF:
             # Linearize observation operator at current time step to get H matrix
             try:
                 if verbose:
-                    print(f"  Linearizing observation operator at time index {t}")
+                    print(f"  Linearizing observation operator at time index {t_idx}")
 
-                H_state = obs_op.linearize(idx_time=t)
+                H_state = obs_op.linearize(idx_time=t_idx)
                 H_t = H_state.fields["x"][0, 0, :, :]  # Extract H matrix for time t. Shape: (n_obs, n_variables)
 
                 if verbose:
                     print(f"  H matrix shape: {H_t.shape} (n_obs x n_variables)")
 
             except Exception as e:
-                error_msg = f"Could not linearize observation operator at t={t}: {e}"
+                error_msg = f"Could not linearize observation operator at t={t_idx}: {e}"
                 if verbose:
                     print(f"  ERROR: {error_msg}")
                 else:
@@ -305,10 +307,10 @@ class EnKF:
                         print("  Creating observation error covariance matrix R")
 
                     # Get the mask for this time step to identify observed variables
-                    mask_t = observations.mask.fields["x"][0, t, :]  # Shape: (n_variables,)
+                    mask_t = observations.mask.fields["x"][0, t_idx, :]  # Shape: (n_variables,)
 
                     # Extract sigma values only at observed locations
-                    sigma_obs = obs_op.sigma.fields["x"][0, t, mask_t]  # Shape: (n_obs,)
+                    sigma_obs = obs_op.sigma.fields["x"][0, t_idx, mask_t]  # Shape: (n_obs,)
 
                     # Create diagonal R matrix with variances (sigma^2) at observed locations only
                     R_t = torch.diag(sigma_obs**2)  # Shape: (n_obs, n_obs)
@@ -318,7 +320,7 @@ class EnKF:
                         print(f"  Observation error std range: [{sigma_obs.min():.4f}, {sigma_obs.max():.4f}]")
 
                 except Exception as e:
-                    error_msg = f"Could not create R matrix at t={t}: {e}"
+                    error_msg = f"Could not create R matrix at t={t_idx}: {e}"
                     if verbose:
                         print(f"  WARNING: {error_msg}, using default R")
                     else:
@@ -342,15 +344,15 @@ class EnKF:
                     if verbose:
                         print(f"  Performing analysis step with {H_t.shape[0]} observations")
                     else:
-                        if t < 5 or t % 100 == 0:
-                            print(f"  Step {t+1}: Assimilating {H_t.shape[0]} observations")
+                        if t_idx < 5 or t_idx % 100 == 0:
+                            print(f"  Step {t_idx+1}: Assimilating {H_t.shape[0]} observations")
 
                     # Store pre-analysis ensemble for diagnostics
                     if verbose:
                         pre_analysis_ensemble = self.ensemble.fields["x"][:, -1, :].squeeze(1)
                         pre_analysis_spread = pre_analysis_ensemble.std(dim=0).mean()
 
-                    self.analysis_step(H_t, observations, R_t, t)
+                    self.analysis_step(H_t, observations, R_t, t_idx)
 
                     if verbose:
                         post_analysis_ensemble = self.ensemble.fields["x"][:, -1, :].squeeze(1)
@@ -358,7 +360,7 @@ class EnKF:
                         print(f"  Analysis complete. Spread: {pre_analysis_spread:.4f} -> {post_analysis_spread:.4f}")
 
                 except Exception as e:
-                    error_msg = f"Analysis step failed at t={t}: {e}"
+                    error_msg = f"Analysis step failed at t={t_idx}: {e}"
                     if verbose:
                         print(f"  ERROR: {error_msg}")
                     else:
@@ -367,8 +369,8 @@ class EnKF:
                 if verbose:
                     print("  No observations available, skipping analysis step")
                 else:
-                    if t < 5 or t % 100 == 0:
-                        print(f"  Step {t+1}: No observations available, using forecast only")
+                    if t_idx < 5 or t_idx % 100 == 0:
+                        print(f"  Step {t_idx+1}: No observations available, using forecast only")
 
             # Update current ensemble state
             current_ensemble = self.ensemble.fields["x"][:, -1, :].squeeze(1)  # Shape: (n_ensemble, n_variables)
@@ -376,7 +378,7 @@ class EnKF:
             if verbose:
                 current_spread = current_ensemble.std(dim=0).mean()
                 ensemble_mean = current_ensemble.mean(dim=0)
-                print(f"  Step {t+1} complete. Current spread: {current_spread:.4f}")
+                print(f"  Step {t_idx+1} complete. Current spread: {current_spread:.4f}")
                 print(f"  Ensemble mean range: [{ensemble_mean.min():.4f}, {ensemble_mean.max():.4f}]")
                 print("")  # Empty line for readability
 
@@ -427,7 +429,6 @@ def enkf(
     static_inputs: State = None,
     n_members: int = 20,
     noise_std: float = 0.1,
-    background_prior: Distribution = None,
     verbose: bool = False,
 ) -> tuple:
     """Perform ensemble Kalman filter data assimilation using EnKF.assimilate() method.
@@ -444,7 +445,6 @@ def enkf(
         n_members (int): Number of ensemble members
         noise_std (float): Standard deviation for ensemble perturbations
         static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
-        background_prior (Distribution): Prior distribution on initial state. Default None.
         verbose (bool): If True, print detailed progress and diagnostic information
 
     Returns:
@@ -458,6 +458,5 @@ def enkf(
         x_init=x_init,
         dynamics_inputs=dynamics_inputs,
         static_inputs=static_inputs,
-        background_prior=background_prior,
         verbose=verbose,
     )
