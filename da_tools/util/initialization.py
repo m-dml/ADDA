@@ -4,12 +4,13 @@ from da_tools.system.state import State
 from torch import full_like
 
 
-def naive_initialization(observations: ObservationSet) -> State:
+def naive_initialization(observations: ObservationSet, default_value=torch.nan) -> State:
     """A basic initialization where each variable takes the value of the closest observation in the future. If no future
     observations are available, the most recent past observation will be used.
 
     Args:
         observations: a set of possibly noisy observations.
+        default_value: the value to attribute to variables that are not observed.
     """
     if isinstance(ObservationSet, FullStateObservationSet):
         return observations.state
@@ -27,7 +28,9 @@ def naive_initialization(observations: ObservationSet) -> State:
                 observations.state.fields[key].squeeze(0),
             )
 
-            last_element = torch.full((1, *init_vals.shape[1:]), torch.nan)
+            last_element = torch.full(
+                (1, *init_vals.shape[1:]), default_value, dtype=obs_vals.dtype, device=obs_vals.device
+            )
             for t in range(T - 1, -1, -1):  # reverse order
                 mask_t = mask_vals[t, ...]
                 y = obs_vals[t : t + 1, mask_t]

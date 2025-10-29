@@ -70,12 +70,12 @@ class WC4DVarLoss(_Loss):
         x0, x1 = self.x[:, :-1], self.x[:, 1:]
         x1_pred = self.m_dyn(x0, self.dt, dynamic_inputs=self.dynamic_inputs, static_inputs=self.static_inputs)
 
-        logp = (
-            Tensor([0.0]) if self.background_prior is None else self.background_prior.log_prob(self.x[:, :1]).squeeze(1)
-        )
+        logp = 0 if self.background_prior is None else self.background_prior.log_prob(self.x[:, :1]).squeeze(1)
         # logp now has only a single singleton batch dimension
 
-        logp = logp + self.obs_op.log_prob(self.x, self.observations)
+        logp = logp + self.obs_op.log_prob(self.x, self.observations).reshape(
+            1,
+        )
         logp += self.alpha * self.model_error_distribs.log_prob(x1_pred.fields - x1.fields).sum(
             axis=1
         )  # sum over time axis

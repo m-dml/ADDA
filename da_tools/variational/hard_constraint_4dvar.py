@@ -62,14 +62,12 @@ class HC4DVarLoss(_Loss):
         """
         self.x0.fields = fields
         x_all = rollout(self.m_dyn, self.obs_op.time_axis, self.x0, self.dynamic_inputs, self.static_inputs)
-        logp = (
-            Tensor([0.0])
-            if self.background_prior is None
-            else self.background_prior.log_prob(self.x0.fields).squeeze(1)
-        )
+        logp = 0 if self.background_prior is None else self.background_prior.log_prob(self.x0.fields).squeeze(1)
         # logp now has only a single singleton batch dimension
 
-        logp = logp + self.obs_op.log_prob(x_all, self.observations)
+        logp = logp + self.obs_op.log_prob(x_all, self.observations).reshape(
+            1,
+        )
 
         return -logp.mean(dim=0)  # mean over batch axis
 
