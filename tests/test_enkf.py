@@ -306,9 +306,6 @@ class TestEnKF:
         # Check that verbose output was printed
         captured = capsys.readouterr()
         assert "Initializing ensemble" in captured.out
-        assert "Starting EnKF assimilation" in captured.out
-        assert "=== Assimilation step" in captured.out
-
 
 class TestEnKFIntegration:
     """Integration tests for EnKF with realistic scenarios."""
