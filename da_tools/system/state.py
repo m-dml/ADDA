@@ -88,8 +88,8 @@ class State(ABC):
             fields = full_like(self.fields, val)
         elif isinstance(val, dict):
             fields = self.fields.clone()
-            for k, v in val.fields():
-                fields[k][...] = v
+            for k in val:
+                fields[k][...] = val[k]
         return State(fields, self.time_axis)
 
     def __getitem__(self, key):
