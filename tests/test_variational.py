@@ -101,6 +101,26 @@ class TestVariational(TestCase):
 
             self.assertTrue(allclose(x0.fields, gt_posterior.mean), msg="incorrect posterior")
 
+    def test_hc4dvar_singlewindow_with_normalization(self):
+        noise_sd = torch.rand(1).item() * 0.2 + 0.9
+
+        x_all, y_all, obs_op, prior, noise_sd = generate_testdata_hc_id(T=5, obs_noise_sd=noise_sd, use_tensordict=True)
+
+        x0 = hc4dvar_single_window(
+            m_id,
+            y_all,
+            obs_op,
+            background_prior=prior,
+            optimizer_class=optimizer_class,
+            optimizer_pars=optimizer_pars,
+            n_steps=n_steps,
+            normalize=True,
+        )
+
+        gt_posterior = true_posterior_hc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
+
+        self.assertTrue(allclose(x0.fields, gt_posterior.mean), msg="incorrect posterior")
+
     def test_hc4dvar_slidingwindow(self):
         window_duration = 5
         shift_fraction = 0.4
