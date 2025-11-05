@@ -63,7 +63,6 @@ def next_step_function(forward_operator, x: State, dt: float, dynamic_inputs: St
 class TestVariational(TestCase):
     def test_singlewindow(self):
         groundtruth, obs_op, observations, model_error_distribs, m_dyn, initialization = setup_task()
-
         assimilated_series = wc4dvar_single_window(
             m_dyn,
             observations,

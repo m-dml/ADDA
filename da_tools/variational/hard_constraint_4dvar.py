@@ -117,6 +117,7 @@ def hc4dvar_single_window(
     if check_inputs:
         dynamic_inputs, static_inputs, x_init, _, _, _ = process_4dvar_inputs(
             obs_op,
+            m_dyn,
             dynamic_inputs,
             static_inputs,
             x_init=x_init,
