@@ -59,6 +59,15 @@ class State(ABC):
             new_fields[key] = self.fields[key][:, s:e, ...]
         return State(new_fields, self.time_axis[s:e])
 
+    def expand_time(self, time_axis):
+        """Returns a new state with an expanded batch size and time axis."""
+        assert self.fields.batch_size[1] == 1, "only a State with a single time step can be expanded in time"
+        B, T = self.fields.batch_size[0], time_axis.nelement()
+        new_state = self.clone()
+        new_state.fields = new_state.fields.expand(B, T)
+        new_state.time_axis = check_time_axis(time_axis, T)
+        return new_state
+
     def detach(self):
         """Detach from computation graph. See torch.Tensor.detach().
 

@@ -7,6 +7,7 @@ from da_tools.observation.data import ObservationSet
 from da_tools.observation.operators import ObservationOperator
 from da_tools.probability.distributions import DiagonalGaussian, Distribution
 from da_tools.util.data import impose_batch_size
+from da_tools.util.initialization import naive_initialization
 from da_tools.util.state_space import rollout, same_shape
 from da_tools.util.typing import ListOfStates, State
 from tensordict import TensorDict
@@ -106,6 +107,7 @@ def process_extra_inputs(dynamic_inputs: State, static_inputs: State, time_axis:
 
 def process_4dvar_inputs(
     obs_op: ObservationOperator,
+    m_dyn: Callable,
     dynamic_inputs: State,
     static_inputs: State,
     x_init: State,
@@ -115,11 +117,13 @@ def process_4dvar_inputs(
     window_duration: Union[float, int] = None,
     shift_fraction: float = None,
     discard_partial: bool = False,
+    rollout_init: bool = True,
 ) -> Tuple[Tensor, Union[List, Tensor], State, Distribution]:
     """Check/update inputs for 4dvar routines.
 
     Args:
         obs_op (ObservationOperator): mapping from system state sequence to observations
+        m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
         x_init (State): first guess for initial state (hard constraint) or all states (weak constraint).
@@ -132,6 +136,8 @@ def process_4dvar_inputs(
         window_duration (Union[float, int]): length of assimilation window in time units (float) or time steps (int)
         shift_fraction (float, optional): shift between windows as fraction window length, default 0.25.
         discard_partial (bool, optional): Discard windows extending beyond final observation, defaults False.
+        rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step,
+            for weak-constraint 4DVar
     """
     is_weak = model_error_distribs is not None
     T = obs_op.time_axis.nelement()
@@ -170,20 +176,11 @@ def process_4dvar_inputs(
         assert x_init.fields.shape[0] == 1, "batching is not supported for classical 4dvar"
         if background_prior is not None:
             assert same_shape(x_init.fields[:1, :1], background_prior.mean), "size mismsatch"
-        if is_weak:
-            assert x_init.fields.shape[1] == ntimepoints_init, "sequence length mismatch"
-        else:
+        if not is_weak:
             assert x_init.fields.shape[1] == 1, "sequence length mismatch"
-    else:
-        mu = (
-            background_prior.mean.expand(
-                1,
-                ntimepoints_init,
-            )
-            if is_weak
-            else background_prior.mean
-        )
-        time_axis = obs_op.time_axis[:ntimepoints_init] if is_weak else obs_op.time_axis[:1]
+    elif not is_weak:
+        mu = background_prior.mean
+        time_axis = obs_op.time_axis[:1]
         x_init = State(mu, time_axis=time_axis)
 
     if is_weak:
@@ -193,6 +190,7 @@ def process_4dvar_inputs(
         " are currently suported"
         model_error_distribs.mu = impose_batch_size(model_error_distribs.mu, (1, T - 1))
         model_error_distribs.sigma = impose_batch_size(model_error_distribs.sigma, (1, T - 1))
+        x_init = process_wc4dvar_init(x_init, m_dyn, background_prior, observations, obs_op, rollout_init=rollout_init)
         assert same_shape(
             x_init.fields[:, 1:], model_error_distribs.mu[:, : ntimepoints_init - 1]
         ), "dimension mismatch between state sequence and model error prior"
@@ -200,6 +198,50 @@ def process_4dvar_inputs(
     x_init = x_init.detach().clone()  # might need to change this if we're differentiating through the 4dvar operations
     x_init.fields.requires_grad_(True)
     return dynamic_inputs, static_inputs, x_init, windows, idx_ranges, model_error_distribs
+
+
+def process_wc4dvar_init(
+    x_init: State,
+    m_dyn: Callable,
+    background_prior: Distribution,
+    observations: ObservationSet,
+    obs_op: ObservationOperator,
+    rollout_init: bool = True,
+    dynamic_inputs: State = None,
+    static_inputs: State = None,
+):
+    """Returns the time series corresponding to the initial state of the weak-constraint 4DVar optimization.
+
+    Args:
+        x_init (State): a State passed as input to wc4dvar, containing either one time step or the whole time range
+        m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
+        background_prior (Distribution): prior distribution of the initial state
+        observations (ObservationSet): list of observations at each time point
+        obs_op (ObservationOperator): the observation operator for wc4dvar,
+            notably containing information on the time range of the problem
+        rollout_init (bool): if x_init is just the state at one time steps, decides whether to copy it or roll it out
+
+    Returns:
+        x_init (State): the processed initial state with the right format
+    """
+    if x_init is None and background_prior is not None:
+        x_init = State(background_prior.mean)
+    if isinstance(x_init, State):
+        if x_init.fields.batch_size[1] == obs_op.time_axis.nelement():
+            x_init.time_axis = obs_op.time_axis
+        elif x_init.fields.batch_size[1] == 1:
+            if rollout_init:
+                x_init = rollout(m_dyn, obs_op.time_axis, x_init, dynamic_inputs, static_inputs)
+            else:
+                x_init = x_init.expand_time(obs_op.time_axis)
+    else:
+        assert x_init is None, "at this point of the processing x_init has to be a State or None"
+        x_init = naive_initialization(observations)
+        assert not torch.isnan(x_init).any(), (
+            "naive initialization failed: some fields/locations have no data. To "
+            "solve this problem, provide an x_init or background_prior"
+        )
+    return x_init
 
 
 def sliding_window_4dvar(
@@ -244,6 +286,7 @@ def sliding_window_4dvar(
     is_weak = model_error_distribs is not None
     dynamic_inputs, static_inputs, x_init, windows, idx_ranges, model_error_distribs = process_4dvar_inputs(
         obs_op,
+        m_dyn,
         dynamic_inputs,
         static_inputs,
         x_init,

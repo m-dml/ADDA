@@ -73,7 +73,8 @@ class WC4DVarLoss(_Loss):
         x0, x1 = self.x[:, :-1], self.x[:, 1:]
         x1_pred = self.m_dyn(x0, self.dt, dynamic_inputs=self.dynamic_inputs, static_inputs=self.static_inputs)
 
-        logp = 0 if self.background_prior is None else self.background_prior.log_prob(self.x[:, :1]).squeeze(1)
+        logp = 0.0 if self.background_prior is None else self.background_prior.log_prob(self.x.fields[:, :1]).squeeze(1)
+
         # logp now has only a single singleton batch dimension
 
         logp = logp + self.obs_op.log_prob(self.x, self.observations).reshape(
@@ -105,6 +106,7 @@ def wc4dvar_single_window(
     n_steps: int = 10,
     verbose: bool = False,
     check_inputs: bool = True,
+    rollout_init: bool = True,
 ):
     """Weak constraint 4DVAR for a single window of observations.
 
@@ -125,19 +127,21 @@ def wc4dvar_single_window(
         n_steps: int indicating the number of optimizer steps
         verbose (bool): if True, print loss at each iteration. default is False
         check_inputs: if False, input checking is skipped
-
+        rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step
     Returns:
         x0: optimized state trajectory. first dimension is batch, second is time.
     """
     if check_inputs:
         dynamic_inputs, static_inputs, x_init, _, _, model_error_distribs = process_4dvar_inputs(
             obs_op,
+            m_dyn,
             dynamic_inputs,
             static_inputs,
             x_init=x_init,
             background_prior=background_prior,
             observations=observations,
             model_error_distribs=model_error_distribs,
+            rollout_init=rollout_init,
         )
     loss = WC4DVarLoss(
         m_dyn,
