@@ -26,6 +26,7 @@ class WC4DVarLoss(_Loss):
         model_error_distribs: Distribution,
         alpha: float = 1.0,
         background_prior: Distribution = None,
+        normalize: bool = False,
     ):
         """Loss for weak constraint 4dvar.
 
@@ -38,6 +39,7 @@ class WC4DVarLoss(_Loss):
             model_error_distribs (Distribution): probability distributions of the model errors at each time step
             alpha (float, optional): weighting factor for model error loss term. Defaults to 1.0.
             background_prior (Distribution, optional): prior on initial state. Defaults to None.
+            normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
         """
         super().__init__()
         (
@@ -55,6 +57,7 @@ class WC4DVarLoss(_Loss):
         dt = obs_op.time_axis.diff()
         assert torch.allclose(dt, dt[0], atol=1e-6, rtol=1e-3), "requirement for fixed time step is not satisfied"
         self.dt = dt[0]
+        self.normalize = normalize
 
     def forward(self, fields: TensorDict) -> Tensor:
         """Compute loss function.
@@ -79,7 +82,8 @@ class WC4DVarLoss(_Loss):
         logp += self.alpha * self.model_error_distribs.log_prob(x1_pred.fields - x1.fields).sum(
             axis=1
         )  # sum over time axis
-
+        if self.normalize:
+            logp /= self.obs_op.time_axis.nelement()
         return -logp.mean(dim=0)  # mean over batch axis
 
 
@@ -93,6 +97,7 @@ def wc4dvar_single_window(
     static_inputs: State = None,
     alpha: float = 1.0,
     background_prior: Distribution = None,
+    normalize: bool = False,
     optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
     scheduler_class: Type[LRScheduler] = None,
@@ -114,6 +119,7 @@ def wc4dvar_single_window(
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
         alpha (float, optional): weighting factor for model error loss term. Defaults to 1.0.
         background_prior: prior distribution of the initial state, defaults to None.
+        normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
         optimizer: class of a pytorch optimizer
         optimizer_pars: dictionary containing parameters for optimizer (learning rate etc.)
         n_steps: int indicating the number of optimizer steps
@@ -142,6 +148,7 @@ def wc4dvar_single_window(
         model_error_distribs,
         alpha=alpha,
         background_prior=background_prior,
+        normalize=normalize,
     )
 
     fields = optimize(

@@ -27,6 +27,7 @@ class HC4DVarLoss(_Loss):
         dynamic_inputs: State = None,
         static_inputs: State = None,
         background_prior: Distribution = None,
+        normalize: bool = False,
     ):
         """Initialize loss.
 
@@ -38,7 +39,8 @@ class HC4DVarLoss(_Loss):
             obs_op (ObservationOperator): observation operator used to map between system states and observations
             dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
             static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
-            background_prior (StateDistribution): prior distribution on initial state. Default None.
+            background_prior (StateDistribution): prior distribution on initial state. Defaults to None.
+            normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
         """
         super().__init__()
         self.m_dyn, self.observations, self.obs_op, self.dynamic_inputs, self.static_inputs, self.background_prior = (
@@ -50,6 +52,7 @@ class HC4DVarLoss(_Loss):
             background_prior,
         )
         self.x0 = State(TensorDict(batch_size=(1, 1)), time_axis=obs_op.time_axis[0:1])
+        self.normalize = normalize
 
     def forward(self, fields: TensorDict) -> Tensor:
         """Compute loss function.
@@ -68,7 +71,8 @@ class HC4DVarLoss(_Loss):
         logp = logp + self.obs_op.log_prob(x_all, self.observations).reshape(
             1,
         )
-
+        if self.normalize:
+            logp /= self.obs_op.time_axis.nelement()
         return -logp.mean(dim=0)  # mean over batch axis
 
 
@@ -80,6 +84,7 @@ def hc4dvar_single_window(
     dynamic_inputs: State = None,
     static_inputs: State = None,
     background_prior: Distribution = None,
+    normalize: bool = False,
     optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
     scheduler_class: Type[LRScheduler] = None,
@@ -99,6 +104,7 @@ def hc4dvar_single_window(
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
         background_prior (StateDistribution): prior distribution on initial state
+        normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
         optimizer_class: class of a pytorch optimizer, default is LBFGS
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
         n_steps (int): the number of optimization steps
@@ -118,7 +124,9 @@ def hc4dvar_single_window(
             observations=observations,
         )
 
-    loss = HC4DVarLoss(m_dyn, observations, obs_op, background_prior=background_prior)  # instantiate loss
+    loss = HC4DVarLoss(
+        m_dyn, observations, obs_op, background_prior=background_prior, normalize=normalize
+    )  # instantiate loss
 
     fields = optimize(
         loss,
