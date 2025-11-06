@@ -37,7 +37,7 @@ def sliding_windows(
     if observation_times.dtype is torch.float32:
         warnings.warn(
             "using float32 for observation times can lead to precision issues when checking for fixed dt in long "
-            "sequences. HINT: try generating and providing time tensor using double precision if shape missmatch "
+            "sequences. HINT: try generating and providing time tensor using double precision if shape mismatch "
             "assertion presents."
         )
     # try to do everything with integers if the shift and duration are multiples of a fixed dt
@@ -114,6 +114,7 @@ def process_4dvar_inputs(
     background_prior: Distribution,
     observations: ObservationSet,
     model_error_distribs: Distribution = None,
+    dt: float = None,
     window_duration: Union[float, int] = None,
     shift_fraction: float = None,
     discard_partial: bool = False,
@@ -133,6 +134,8 @@ def process_4dvar_inputs(
         observations (ObservatationSet): observations data to be assimilated
         model_error_distribs (StateDistribution): distributions of model errors at
           each time step. Must have length 1 on batch axis.
+        dt (float, optional): the prediction time step.
+            Only used for weak-constraint when obs_op has an irregular time axis.
         window_duration (Union[float, int]): length of assimilation window in time units (float) or time steps (int)
         shift_fraction (float, optional): shift between windows as fraction window length, default 0.25.
         discard_partial (bool, optional): Discard windows extending beyond final observation, defaults False.
@@ -176,7 +179,18 @@ def process_4dvar_inputs(
         assert x_init.fields.shape[0] == 1, "batching is not supported for classical 4dvar"
         if background_prior is not None:
             assert same_shape(x_init.fields[:1, :1], background_prior.mean), "size mismsatch"
-        if not is_weak:
+        if is_weak:
+            obs_op_dt = obs_op.time_axis.diff()
+            if dt is None:
+                assert torch.allclose(
+                    obs_op_dt, obs_op_dt[0], atol=1e-6, rtol=1e-3
+                ), "When the observation operator has an irregular time axis, dt is expected to be specified."
+                assert x_init.fields.shape[1] == ntimepoints_init, "sequence length mismatch"
+            else:
+                assert not torch.allclose(
+                    obs_op_dt, obs_op_dt[0], atol=1e-6, rtol=1e-3
+                ), "When the observation operator has a regular time axis, dt is expected to be unspecified."
+        else:
             assert x_init.fields.shape[1] == 1, "sequence length mismatch"
     elif not is_weak:
         mu = background_prior.mean
@@ -188,13 +202,17 @@ def process_4dvar_inputs(
         " da_tools.probability.distrubution"
         assert isinstance(model_error_distribs, DiagonalGaussian), "only diagonal Gaussian model error distributions"
         " are currently suported"
-        model_error_distribs.mu = impose_batch_size(model_error_distribs.mu, (1, T - 1))
-        model_error_distribs.sigma = impose_batch_size(model_error_distribs.sigma, (1, T - 1))
         x_init = process_wc4dvar_init(x_init, m_dyn, background_prior, observations, obs_op, rollout_init=rollout_init)
-        assert same_shape(
-            x_init.fields[:, 1:], model_error_distribs.mu[:, : ntimepoints_init - 1]
-        ), "dimension mismatch between state sequence and model error prior"
-
+        if dt is None:
+            model_error_distribs.mu = impose_batch_size(model_error_distribs.mu, (1, T - 1))
+            model_error_distribs.sigma = impose_batch_size(model_error_distribs.sigma, (1, T - 1))
+            assert same_shape(
+                x_init.fields[:, 1:], model_error_distribs.mu[:, : ntimepoints_init - 1]
+            ), "dimension mismatch between state sequence and model error prior"
+        else:
+            T_ = x_init.time_axis.nelement()
+            model_error_distribs.mu = impose_batch_size(model_error_distribs.mu, (1, T_ - 1))
+            model_error_distribs.sigma = impose_batch_size(model_error_distribs.sigma, (1, T_ - 1))
     x_init = x_init.detach().clone()  # might need to change this if we're differentiating through the 4dvar operations
     x_init.fields.requires_grad_(True)
     return dynamic_inputs, static_inputs, x_init, windows, idx_ranges, model_error_distribs
@@ -257,6 +275,7 @@ def sliding_window_4dvar(
     dynamic_inputs: State = None,
     static_inputs: State = None,
     background_prior: Distribution = None,
+    dt: float = None,
     **kwargs,
 ) -> ListOfStates:
     """Weak or hard constraint 4DVAR for overlapping windows of observations.
@@ -269,6 +288,7 @@ def sliding_window_4dvar(
         window_duration (Union[float, int]): window length in time units
         shift_fraction (float, optional): shift as fraction of window. Defaults to 0.25.
         model_error_distribs (Distribution): distributions of model errors at each time step (None for hard constraint)
+        dt (float, optional): the prediction time step. Only used when obs_op has an irregular time axis.
         discard_partial (bool, optional): Drop windows extending beyond last obs, default False.
         x_init (State): first guess of initial state (hard constriant) or state trajectory (weak constraint).
           Uses prior mean if None. Should have leading batch, then time dimension (of length 1 for hard constraint).
@@ -293,6 +313,7 @@ def sliding_window_4dvar(
         background_prior,
         observations,
         model_error_distribs=model_error_distribs,
+        dt=dt,
         window_duration=window_duration,
         shift_fraction=shift_fraction,
         discard_partial=discard_partial,

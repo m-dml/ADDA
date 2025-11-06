@@ -68,6 +68,16 @@ class State(ABC):
         new_state.time_axis = check_time_axis(time_axis, T)
         return new_state
 
+    def select_time_indexes(self, indexes: Tensor):
+        """Returns a new State with the selected time indexes.
+
+        Args:
+            indexes (Tensor)
+        """
+        assert isinstance(indexes, Tensor) and indexes.ndim == 1, "the set of time indexes must be a 1D Tensor"
+        assert not torch.is_floating_point(indexes), "the indexes must be integers"
+        return State(self.fields[:, indexes], self.time_axis[indexes])
+
     def detach(self):
         """Detach from computation graph. See torch.Tensor.detach().
 
@@ -127,6 +137,20 @@ class State(ABC):
             assert key.ndim == 1, "binary masking along batch dimension only"  # allow time also?
             assert key.nelement() == self.fields.batch_size[0], "size mismatch"
             return State(self.fields[key], self.time_axis)
+        elif isinstance(key, Tensor) and not torch.is_floating_point(key):  # if key is a Tensor with integer values
+            if key.ndim == 1:  # we assume the key corresponds to index of the time dimension
+                return State(self.fields[:, key], self.time_axis[key])
+            elif key.ndim == 2:  # batch and time dimension
+                print(self.fields.batch_size, key)
+                assert (
+                    key.shape[0] == 1
+                ), "when selecting time steps, only one index can be chosen on the batch dimension"
+                return State(self.fields[key], self.time_axis[key[0, :]])
+            else:
+                raise KeyError(
+                    f"index selection is only possible over batch and time dimensions but key has shape {key.shape}"
+                )
+            return State(self.fields[key])
         else:
             raise KeyError("invalid key")
 
@@ -159,7 +183,7 @@ class State(ABC):
 
     def __rmul__(self, other):
         """Right multiplication."""
-        if isnumber(other):
+        if isnumber(other) or isinstance(other, Tensor):
             return State(self.fields * other, self.time_axis)
         else:
             raise NotImplementedError()

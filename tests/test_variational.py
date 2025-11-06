@@ -30,7 +30,7 @@ optimizer_pars = dict(
 n_steps = 10
 
 
-def generate_testdata_hc_id(ndims=3, T=5, obs_noise_sd=1.0, p_obs=1.0, use_tensordict=False):
+def generate_testdata_hc_id(ndims=3, T=5, obs_noise_sd=1.0, p_obs=1.0, use_tensordict=False, regular_time=True):
     """Generate test data for variational unit algorithms."""
     mu_init, sigma_init = torch.zeros(1, 1, ndims), torch.ones(1, 1, ndims)
     if use_tensordict:
@@ -43,8 +43,12 @@ def generate_testdata_hc_id(ndims=3, T=5, obs_noise_sd=1.0, p_obs=1.0, use_tenso
         prior.mean.batch_size, prior.sigma.batch_size = (1, 1), (1, 1)
 
     x0_gt = State(prior.sample())  # ground truth IC
-
-    x_all_gt = rollout(m_id, torch.arange(T, dtype=mu_init.dtype), x0_gt)  # ground truth rollout
+    if regular_time:
+        rollout_times = torch.arange(T, dtype=mu_init.dtype)
+    else:
+        rollout_times = torch.rand(2*T) * T # double the number of timepoints to compensate for irregular sampling
+        rollout_times = torch.sort(rollout_times).values
+    x_all_gt = rollout(m_id, rollout_times, x0_gt)  # ground truth rollout
 
     p_obs = dict(x=p_obs)
 
@@ -115,6 +119,25 @@ class TestVariational(TestCase):
             optimizer_pars=optimizer_pars,
             n_steps=n_steps,
             normalize=True,
+        )
+
+        gt_posterior = true_posterior_hc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
+
+        self.assertTrue(allclose(x0.fields, gt_posterior.mean), msg="incorrect posterior")
+
+    def test_hc4dvar_singlewindow_with_irregular_time(self):
+        noise_sd = torch.rand(1).item() * 0.2 + 0.9
+
+        x_all, y_all, obs_op, prior, noise_sd = generate_testdata_hc_id(T=5, obs_noise_sd=noise_sd, use_tensordict=True, regular_time=False)
+
+        x0 = hc4dvar_single_window(
+            m_id,
+            y_all,
+            obs_op,
+            background_prior=prior,
+            optimizer_class=optimizer_class,
+            optimizer_pars=optimizer_pars,
+            n_steps=n_steps,
         )
 
         gt_posterior = true_posterior_hc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
