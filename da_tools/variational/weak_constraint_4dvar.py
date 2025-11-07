@@ -57,7 +57,17 @@ class WC4DVarLoss(_Loss):
             self.alpha,
             self.background_prior,
             self.normalize,
-        ) = (m_dyn, observations, obs_op, dynamic_inputs, static_inputs, model_error_distribs, alpha, background_prior, normalize)
+        ) = (
+            m_dyn,
+            observations,
+            obs_op,
+            dynamic_inputs,
+            static_inputs,
+            model_error_distribs,
+            alpha,
+            background_prior,
+            normalize,
+        )
         T = obs_op.time_axis.nelement()
         obs_op_dt = obs_op.time_axis.diff()
         if torch.allclose(obs_op_dt, obs_op_dt[0], atol=1e-6, rtol=1e-3):
@@ -75,7 +85,6 @@ class WC4DVarLoss(_Loss):
             ), "When the observation operator has an irregular time axis, x_time_axis is expected to be specified."
             self.dt = dt
             self.x = State(TensorDict(batch_size=(1, x_time_axis.nelement())), x_time_axis)
-            
 
     def forward(self, fields: TensorDict) -> Tensor:
         """Compute loss function.

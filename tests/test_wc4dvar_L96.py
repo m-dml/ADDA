@@ -1,9 +1,9 @@
 from functools import partial
 from unittest import TestCase
-import numpy as np
 
+import numpy as np
 import torch
-from da_tools.observation.operators import random_sparse_noisy_obs, MaskedIidGaussianObsOpIrregularTime
+from da_tools.observation.operators import MaskedIidGaussianObsOpIrregularTime, random_sparse_noisy_obs
 from da_tools.probability.distributions import DiagonalGaussian
 from da_tools.system.state import State
 from da_tools.util.initialization import naive_initialization
@@ -24,7 +24,12 @@ def setup_task(
     regular_time=True,
 ):
     groundtruth = generate_groundtruth(
-        n_variables, time_step, nb_steps, nb_steps_burnt=nb_steps_burnt, forward_operator=L96Simulator(forcing=forcing), regular_time=regular_time
+        n_variables,
+        time_step,
+        nb_steps,
+        nb_steps_burnt=nb_steps_burnt,
+        forward_operator=L96Simulator(forcing=forcing),
+        regular_time=regular_time,
     )
     groundtruth, obs_op, observations = random_sparse_noisy_obs(groundtruth, noise_amplitude, p_obs)
     T = groundtruth.time_axis.nelement()
@@ -54,10 +59,13 @@ def generate_groundtruth(
     else:
         forecast_steps = torch.rand(nb_steps_total) * (nb_steps_total * time_step)
         forecast_steps = torch.sort(forecast_steps).values
-        forecast_steps = torch.unique_consecutive(forecast_steps) # remove potential duplicated values
+        forecast_steps = torch.unique_consecutive(forecast_steps)  # remove potential duplicated values
     time_series = forward_operator.integrate(time=forecast_steps, state=initial_state).squeeze()
     time_series = time_series[nb_steps_burnt:]
-    return State(time_series.reshape(1, *time_series.shape), time_axis=forecast_steps[nb_steps_burnt:]-forecast_steps[nb_steps_burnt])
+    return State(
+        time_series.reshape(1, *time_series.shape),
+        time_axis=forecast_steps[nb_steps_burnt:] - forecast_steps[nb_steps_burnt],
+    )
 
 
 def next_step_function(forward_operator, x: State, dt: float, dynamic_inputs: State, static_inputs: State):
@@ -98,13 +106,17 @@ class TestVariational(TestCase):
         n_steps_interp = interpolated_init_time_axis.nelement()
         interpolated_init_tensor = torch.zeros((1, n_steps_interp, n_variables))
         for i in range(40):
-            interpolated_init_tensor[0,:,i] = torch.Tensor(np.interp(interpolated_init_time_axis, initialization.time_axis, initialization.fields["x"][0,:,i]))
-        interpolated_init = State(TensorDict(x=interpolated_init_tensor, batch_size=[1, n_steps_interp]), 
-                                  time_axis=interpolated_init_time_axis)
+            interpolated_init_tensor[0, :, i] = torch.Tensor(
+                np.interp(interpolated_init_time_axis, initialization.time_axis, initialization.fields["x"][0, :, i])
+            )
+        interpolated_init = State(
+            TensorDict(x=interpolated_init_tensor, batch_size=[1, n_steps_interp]),
+            time_axis=interpolated_init_time_axis,
+        )
         model_error_shape = model_error_shape = (1, interpolated_init.time_axis.nelement() - 1, n_variables)
         model_error_distribs = DiagonalGaussian(
-        torch.zeros(*model_error_shape),
-        torch.ones(*model_error_shape),
+            torch.zeros(*model_error_shape),
+            torch.ones(*model_error_shape),
         )
         assimilated_series = wc4dvar_single_window(
             m_dyn,
@@ -120,12 +132,16 @@ class TestVariational(TestCase):
         )
         assimilated_series = assimilated_series.detach()
 
-        #interpolate back to observation times
+        # interpolate back to observation times
         interpolated_assimilated_tensor = torch.zeros((1, groundtruth.time_axis.nelement(), n_variables))
         for i in range(n_variables):
-            interpolated_assimilated_tensor[0,:,i] = torch.Tensor(np.interp(groundtruth.time_axis, assimilated_series.time_axis, assimilated_series.fields["x"][0,:,i]))
-        interpolated_assimilated = State(TensorDict(x=interpolated_assimilated_tensor, batch_size=[1, groundtruth.time_axis.nelement()]), 
-                                  time_axis=groundtruth.time_axis)
+            interpolated_assimilated_tensor[0, :, i] = torch.Tensor(
+                np.interp(groundtruth.time_axis, assimilated_series.time_axis, assimilated_series.fields["x"][0, :, i])
+            )
+        interpolated_assimilated = State(
+            TensorDict(x=interpolated_assimilated_tensor, batch_size=[1, groundtruth.time_axis.nelement()]),
+            time_axis=groundtruth.time_axis,
+        )
 
         # sum MSE over space and time:
         MSE = ((interpolated_assimilated - groundtruth).fields["x"] ** 2).mean()

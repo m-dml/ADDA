@@ -46,7 +46,7 @@ def generate_testdata_hc_id(ndims=3, T=5, obs_noise_sd=1.0, p_obs=1.0, use_tenso
     if regular_time:
         rollout_times = torch.arange(T, dtype=mu_init.dtype)
     else:
-        rollout_times = torch.rand(2*T) * T # double the number of timepoints to compensate for irregular sampling
+        rollout_times = torch.rand(2 * T) * T  # double the number of timepoints to compensate for irregular sampling
         rollout_times = torch.sort(rollout_times).values
     x_all_gt = rollout(m_id, rollout_times, x0_gt)  # ground truth rollout
 
@@ -128,7 +128,9 @@ class TestVariational(TestCase):
     def test_hc4dvar_singlewindow_with_irregular_time(self):
         noise_sd = torch.rand(1).item() * 0.2 + 0.9
 
-        x_all, y_all, obs_op, prior, noise_sd = generate_testdata_hc_id(T=5, obs_noise_sd=noise_sd, use_tensordict=True, regular_time=False)
+        x_all, y_all, obs_op, prior, noise_sd = generate_testdata_hc_id(
+            T=5, obs_noise_sd=noise_sd, use_tensordict=True, regular_time=False
+        )
 
         x0 = hc4dvar_single_window(
             m_id,
