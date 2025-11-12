@@ -13,7 +13,9 @@ torchvision
 gitpython
 black
 h5py
+netcdf4
 git+https://codebase.helmholtz.cloud/m-dml/mdml-sim@main
+git+https://codebase.helmholtz.cloud/m-dml/tridiag@main
 
 sphinx<7.0.0
 sphinx-autoapi
