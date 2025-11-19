@@ -138,7 +138,7 @@ class TestVariational(TestCase):
                     y_all,
                     obs_op,
                     window_duration=window_duration,
-                    shift_fraction=shift_fraction,
+                    window_shift=shift_fraction,
                     discard_partial=discard_partial,
                     background_prior=prior,
                     optimizer_class=optimizer_class,
