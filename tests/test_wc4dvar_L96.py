@@ -97,7 +97,7 @@ class TestVariational(TestCase):
             model_error_distribs=model_error_distribs,
             x_init=initialization[:, :window_duration_steps],
             window_duration=window_duration,
-            shift_fraction=shift_fraction,
+            window_shift=shift_fraction,
             discard_partial=discard_partial,
             background_prior=None,
             optimizer_pars={"lr": 1},
@@ -117,4 +117,83 @@ class TestVariational(TestCase):
         )
 
         MSE = ((analysis - groundtruth).fields["x"] ** 2).mean()
-        print(f"MSE of assimilated trajectory: {MSE}")
+        print(f"Sliding-window 4D-Var first test: MSE of assimilated trajectory={MSE}")
+
+    def test_slidingwindow_integer_duration_and_shift(
+        self, window_shift=100, discard_partial=False, window_duration_steps=200, nb_steps=800, nb_steps_burnt=400
+    ):
+        assert window_duration_steps <= nb_steps, "incorrect arguments for this test"
+        assert window_shift <= nb_steps, "incorrect arguments for this test"
+        groundtruth, obs_op, observations, model_error_distribs, m_dyn, initialization = setup_task(
+            nb_steps=nb_steps, nb_steps_burnt=nb_steps_burnt
+        )
+
+        x_eachwin, windows, idx_ranges = wc4dvar_sliding_window(
+            m_dyn,
+            observations,
+            obs_op,
+            model_error_distribs=model_error_distribs,
+            x_init=initialization[:, :window_duration_steps],
+            window_duration=window_duration_steps,
+            window_shift=window_shift,
+            discard_partial=discard_partial,
+            background_prior=None,
+            optimizer_pars={"lr": 1},
+            alpha=1e4,
+            n_steps=1,
+            verbose=False,
+        )
+        assert int(idx_ranges[0][1] - idx_ranges[0][0]) == window_duration_steps, "incorrect size for first window"
+        assert int(idx_ranges[1][0] - idx_ranges[0][0]) == window_shift, "incorrect shift between first 2 windows"
+
+        is_weak = True
+
+        analysis = assemble_analysis(
+            x_eachwin,
+            idx_ranges,
+            obs_op.time_axis,
+            is_weak,
+            m_dyn=m_dyn,
+        )
+
+        ((analysis - groundtruth).fields["x"] ** 2).mean()
+
+    def test_slidingwindow_integer_duration_float_shift(
+        self, window_shift=0.5, discard_partial=False, window_duration_steps=200, nb_steps=800, nb_steps_burnt=400
+    ):
+        assert window_duration_steps <= nb_steps, "incorrect arguments for this test"
+        groundtruth, obs_op, observations, model_error_distribs, m_dyn, initialization = setup_task(
+            nb_steps=nb_steps, nb_steps_burnt=nb_steps_burnt
+        )
+
+        x_eachwin, windows, idx_ranges = wc4dvar_sliding_window(
+            m_dyn,
+            observations,
+            obs_op,
+            model_error_distribs=model_error_distribs,
+            x_init=initialization[:, :window_duration_steps],
+            window_duration=window_duration_steps,
+            window_shift=window_shift,
+            discard_partial=discard_partial,
+            background_prior=None,
+            optimizer_pars={"lr": 1},
+            alpha=1e4,
+            n_steps=1,
+            verbose=False,
+        )
+        assert int(idx_ranges[0][1] - idx_ranges[0][0]) == window_duration_steps, "incorrect size for first window"
+        assert int(idx_ranges[1][0] - idx_ranges[0][0]) == int(
+            window_shift * window_duration_steps
+        ), "incorrect shift between first 2 windows"
+
+        is_weak = True
+
+        analysis = assemble_analysis(
+            x_eachwin,
+            idx_ranges,
+            obs_op.time_axis,
+            is_weak,
+            m_dyn=m_dyn,
+        )
+
+        ((analysis - groundtruth).fields["x"] ** 2).mean()
