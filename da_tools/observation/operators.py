@@ -101,14 +101,32 @@ class MaskedIidGaussianObsOp(ObservationOperator):
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
         self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
 
-    def log_prob(self, x: State, y: State, normalized: bool = False) -> float:
+        self.full_mask, self.full_sigma = self.mask, self.sigma
+
+        self.all_fields_active = True
+        self.active_fields = []
+        for key in self.mask.fields.keys():
+            if torch.sum(self.mask.fields[key]) > 0:
+                self.active_fields.append(key)
+            else:
+                self.all_fields_active = False
+        if not self.all_fields_active:
+            self.mask = self.mask.restrict_fields(self.active_fields)
+            self.sigma = self.sigma.restrict_fields(self.active_fields)
+
+    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
         """Compute log likelihood probability.
 
         Args:
-            x (State): curren system state variables
-            y (State): current observed system state
+            x (State): current system state variables
+            y (ObservationSet): set of available observations
             normalized (bool): whether to normalize log probability
         """
+
+        if not self.all_fields_active:
+            x = x.restrict_fields(self.active_fields)
+            y = y.restrict_fields(self.active_fields)
+
         if isinstance(y, MaskedStateObservationSet):
             yhat = mask_state(x, self.mask)
             sigma = mask_state(self.sigma, self.mask)
@@ -132,8 +150,8 @@ class MaskedIidGaussianObsOp(ObservationOperator):
         if sample_points:  # return a GriddedPointObservationSet, more compact for sparse observations
             raise NotImplementedError
         else:
-            fields = x.fields + torch.randn_like(x.fields) * self.sigma.fields
-            return MaskedStateObservationSet(State(fields, time_axis=x.time_axis), self.mask)
+            fields = x.fields + torch.randn_like(x.fields) * self.full_sigma.fields
+            return MaskedStateObservationSet(State(fields, time_axis=x.time_axis), self.full_mask)
 
     def restrict_time_domain(self, tmin: float, tmax: float):
         """Returns a new operator with a restricted time axis.

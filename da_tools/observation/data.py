@@ -92,6 +92,14 @@ class MaskedStateObservationSet(ObservationSet):
             self.state.restrict_time_domain(tmin, tmax), self.mask.restrict_time_domain(tmin, tmax)
         )
 
+    def restrict_fields(self, fields):
+        """Returns a new MaskedStateObservationSet with a subset of the original fields.
+
+        Args:
+            fields(iterable): a subset of the keys corresponding to the state's fields
+        """
+        return MaskedStateObservationSet(self.state.restrict_fields(fields), self.mask.restrict_fields(fields))
+
     @property
     def values(self):
         """Returns all observed values for all fields, in the form of a TensorDict with no batch dimensions.
