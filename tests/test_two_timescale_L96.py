@@ -89,7 +89,7 @@ class TestVariational(TestCase):
             optimizer_pars={"lr": 1e-1},
             alpha=1e4,
             n_steps=50,
-            verbose=True,
+            verbose=False,
         )
 
         # sum MSE over space and time:
