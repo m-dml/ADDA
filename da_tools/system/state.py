@@ -60,10 +60,10 @@ class State(ABC):
         return State(new_fields, self.time_axis[s:e])
 
     def restrict_fields(self, fields):
-        """Returns a new State with a subset of the fields.
+        """Returns a new State with a subset of the original fields.
 
         Args:
-            fields(iterable): a subset of the keys corresponding to the state's fields
+            fields(iterable): a subset of the keys corresponding to the State's fields
         """
         new_fields = TensorDict()
         for key in fields:
@@ -71,7 +71,7 @@ class State(ABC):
         return State(new_fields, self.time_axis)
 
     def expand_time(self, time_axis):
-        """Returns a new state with an expanded batch size and time axis."""
+        """Returns a new State with an expanded batch size and time axis."""
         assert self.fields.batch_size[1] == 1, "only a State with a single time step can be expanded in time"
         B, T = self.fields.batch_size[0], time_axis.nelement()
         new_state = self.clone()

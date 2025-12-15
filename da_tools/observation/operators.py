@@ -96,6 +96,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
     Args:
         mask (State): mask fields per each variable
         sigma (State): varience per each variable
+        sample_points (bool): if true, uses a sparse data structure for the observations.
     """
 
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
@@ -145,6 +146,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
 
         Args:
             x (State): current system state variables
+            sample_points (bool): if true, uses a sparse data structure for the observations
         """
         sample_points = self.sample_points if sample_points is None else sample_points
         if sample_points:  # return a GriddedPointObservationSet, more compact for sparse observations
