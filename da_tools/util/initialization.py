@@ -1,17 +1,18 @@
 import torch
 from da_tools.observation.data import FullStateObservationSet, MaskedStateObservationSet, ObservationSet
 from da_tools.system.state import State
-from torch import full_like
 from scipy import interpolate
+from torch import full_like
 
 
 def naive_initialization(observations: ObservationSet, default_value=torch.nan) -> State:
-    """A shortcut to interp_initialization with selection of next available observation"""
-    return interp_initialization(observations, kind='next', default_value=default_value)
+    """A shortcut to interp_initialization with selection of next available observation."""
+    return interp_initialization(observations, kind="next", default_value=default_value)
 
-def interp_initialization(observations: ObservationSet, kind='linear', default_value=torch.nan, clone=False) -> State:
-    """Return an interpolation of the observations, separately for each variable. 
-    This method acts sequentially on each variable, so it might be slow for states with many variables.
+
+def interp_initialization(observations: ObservationSet, kind="linear", default_value=torch.nan, clone=False) -> State:
+    """Return an interpolation of the observations, separately for each variable. This method acts sequentially on each
+    variable, so it might be slow for states with many variables.
 
     Args:
         observations: a set of possibly noisy observations.
@@ -28,7 +29,7 @@ def interp_initialization(observations: ObservationSet, kind='linear', default_v
     B, T = observations.state.fields.batch_size
     assert B == 1, "batching is not support by interp_initialization"
     time_axis = observations.state.time_axis
-    #print(time_axis, time_axis.device)
+    # print(time_axis, time_axis.device)
     with torch.no_grad():
         for key, mask in observations.mask.fields.items():
             init_vals, mask_vals, obs_vals = (  # remove batch axis from each tensor
@@ -41,7 +42,7 @@ def interp_initialization(observations: ObservationSet, kind='linear', default_v
             mask_vals_flat = mask_vals.flatten(1, -1)
             obs_vals_flat = obs_vals.flatten(1, -1)
             for var in range(init_vals_flat.shape[1]):
-                indexes = torch.where(mask_vals_flat[:, var] == 1)[0].to('cpu') # maybe allow GPU later
+                indexes = torch.where(mask_vals_flat[:, var] == 1)[0].to("cpu")  # maybe allow GPU later
                 x = time_axis[indexes]
                 if len(x) == 0:
                     init_vals_flat[:, var] = default_value
@@ -51,7 +52,7 @@ def interp_initialization(observations: ObservationSet, kind='linear', default_v
                     y = obs_vals_flat[indexes, var]
                     interp = interpolate.interp1d(x.detach().cpu(), y.detach().cpu(), kind=kind)
                     min_ind, max_ind = int(indexes[0]), int(indexes[-1])
-                    init_vals_flat[min_ind:max_ind,var] = torch.Tensor(interp(time_axis[min_ind : max_ind]))
+                    init_vals_flat[min_ind:max_ind, var] = torch.Tensor(interp(time_axis[min_ind:max_ind]))
                     init_vals_flat[:min_ind, var] = y[0]
                     init_vals_flat[max_ind:, var] = y[-1]
             init_vals = init_vals_flat.reshape(1, T, *orig_shape)
@@ -60,8 +61,10 @@ def interp_initialization(observations: ObservationSet, kind='linear', default_v
         init = init.detach().clone()  # prevent sharing memory with observations
     return State(init, time_axis)
 
+
 def fast_initialization_hard_constraint(observations: ObservationSet, default_value=torch.nan, clone=False) -> State:
-    """A basic initialization on the first time step of the series only, selecting the first available observation for each variable
+    """A basic initialization on the first time step of the series only, selecting the first available observation for
+    each variable.
 
     Args:
         observations: a set of possibly noisy observations.
@@ -73,7 +76,7 @@ def fast_initialization_hard_constraint(observations: ObservationSet, default_va
     assert isinstance(
         observations, MaskedStateObservationSet
     ), f"naive initialization not supported for observations of type {type(observations)}"
-    init = full_like(observations.state.fields[:, 0:1], default_value) # only first time step
+    init = full_like(observations.state.fields[:, 0:1], default_value)  # only first time step
     B, T = observations.state.fields.batch_size
     assert B == 1, "batching is not support by naive_initialization"
     with torch.no_grad():
