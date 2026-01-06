@@ -1,6 +1,6 @@
 import math
 import warnings
-from typing import Callable, List, Tuple, Union
+from typing import Callable, List, Tuple, Type, Union
 
 import torch
 from da_tools.observation.data import ObservationSet
@@ -12,29 +12,35 @@ from da_tools.util.state_space import rollout, same_shape
 from da_tools.util.typing import ListOfStates, State
 from tensordict import TensorDict
 from torch import full_like, searchsorted, Tensor
+from torch.optim.optimizer import Optimizer
 
 
 def sliding_windows(
-    observation_times: Tensor,
+    obs_times: Tensor,
     window_duration: Union[float, int],
-    shift_fraction: float = 0.25,
+    window_shift: Union[float, int] = None,
     discard_partial: bool = False,
 ) -> Tuple:
     """Get time windows for sliding window data assimilation.
 
     Args:
-        observation_times (Tensor): times for each observation
-        window_duration (Union[float, int]): length of assimilation window in time units
-        shift_fraction (float, optional): shift between windows as fraction window length, default 0.25.
+        obs_times (Tensor): 1D tensor containing times for each observation
+        window_duration (Union[float, int]): length of assimilation window in time units (float) or time steps (int)
+        window_shift (Union[float, int], optional): shift between consecutive windows,
+            as a fraction of window size (float) or as a number of time steps (int). Defaults to 0.25.
         discard_partial (bool, optional): Discard windows extending beyond final observation, defaults False.
     """
-    t0 = observation_times[0]
-    trange = observation_times[-1] - t0
-    dt = observation_times.diff()
+    assert isinstance(obs_times, Tensor), f"Invalid type for obs_times: {type(obs_times)}"
+    assert len(obs_times.shape) == 1, f"Invalid shape for obs_times: {obs_times.shape}"
+    assert type(window_duration) in [float, int], f"Invalid type for window_duration: {type(window_duration)}"
+    assert type(window_shift) in [float, int], f"Invalid type for window_shift: {type(window_shift)}"
+    t0 = obs_times[0]
+    trange = obs_times[-1] - t0
+    dt = obs_times.diff()
     mean_dt = dt.mean()
 
     fixed_dt = torch.allclose(dt, mean_dt, atol=1e-6)
-    if observation_times.dtype is torch.float32:
+    if obs_times.dtype is torch.float32:
         warnings.warn(
             "using float32 for observation times can lead to precision issues when checking for fixed dt in long "
             "sequences. HINT: try generating and providing time tensor using double precision if shape mismatch "
@@ -42,41 +48,63 @@ def sliding_windows(
         )
     # try to do everything with integers if the shift and duration are multiples of a fixed dt
     if fixed_dt:
-        r = (window_duration / mean_dt).item()
-        s = r * shift_fraction
+        r = (window_duration / mean_dt).item() if isinstance(window_duration, float) else window_duration
+        s = r * window_shift if isinstance(window_shift, float) else window_shift
         if abs(r - round(r)) < 1e-6 and abs(s - round(s)) < 1e-6:
             r, s = round(r), round(s)
             assert r > 0 and s > 0, "window duration and shift must remain positive after rounding"
             if discard_partial:
-                n_windows = (len(observation_times) - r) // s
+                n_windows = (len(obs_times) - r) // s
             else:
-                n_windows = math.ceil(len(observation_times) / s)
-            idx_ranges = [(n * s, min(n * s + r, len(observation_times))) for n in range(n_windows)]
-            windows = [
-                (observation_times[s] - mean_dt / 2.0, observation_times[e - 1] + mean_dt / 2.0)
-                for (s, e) in idx_ranges
-            ]
+                n_windows = math.ceil(len(obs_times) / s)
+            idx_ranges = [(n * s, min(n * s + r, len(obs_times))) for n in range(n_windows)]
+            windows = [(obs_times[s] - mean_dt / 2.0, obs_times[e - 1] + mean_dt / 2.0) for (s, e) in idx_ranges]
             return torch.tensor(windows), idx_ranges
 
     # time shift between consecutive windows
-    assert shift_fraction > 0 and window_duration > 0, "shift and window duration must be strictly positive"
-    assert shift_fraction <= 1, "shifts of more than one full window are not supported"
-    shift = window_duration * shift_fraction if shift_fraction < 1.0 else window_duration
-    if isinstance(window_duration, int) and shift % 1 == 0 and observation_times.dtype in (torch.int32, torch.int64):
-        shift = int(shift)
+    assert window_shift > 0 and window_duration > 0, "shift and window duration must be strictly positive"
 
-    if discard_partial:
-        n_windows = int((trange - window_duration) // shift)  # round down
-    else:
-        n_windows = math.ceil(trange / shift)  # this doesn't do a window starting on the final obs. correct?
-    windows = [(t0 + n * shift, t0 + n * shift + window_duration) for n in range(n_windows)]
+    if isinstance(window_shift, float):
+        assert window_shift <= 1, "shifts of more than one full window are not supported"
+        if isinstance(window_duration, float):
+            shift = window_duration * window_shift if window_shift < 1.0 else window_duration
+            if isinstance(window_duration, int) and shift % 1 == 0 and obs_times.dtype in (torch.int32, torch.int64):
+                shift = int(shift)
+            if discard_partial:
+                n_windows = int((trange - window_duration) // shift)  # round down
+            else:
+                n_windows = math.ceil(trange / shift)  # this doesn't do a window starting on the final obs. correct?
+
+            windows = [(t0 + n * shift, t0 + n * shift + window_duration) for n in range(n_windows)]
+
+        elif isinstance(window_duration, int):
+            shift = int(window_duration * window_shift) if window_shift < 1.0 else window_duration  # integer shift
+            if discard_partial:
+                n_windows = len(obs_times) // shift
+            else:
+                n_windows = math.ceil(len(obs_times) / shift)
+
+            windows = [(obs_times[n * shift], obs_times[n * shift + window_duration]) for n in range(n_windows)]
+
+    elif isinstance(window_shift, int):  # window_shift and window_duration are both int
+        shift = window_shift  # integer shift
+        if discard_partial:
+            n_windows = len(obs_times) // shift
+        else:
+            n_windows = math.ceil(len(obs_times) / shift)
+        if isinstance(window_duration, int):
+            assert window_shift <= window_duration, "shifts of more than one full window are not supported"
+            windows = [(obs_times[n * shift], obs_times[n * shift + window_duration]) for n in range(n_windows)]
+        elif isinstance(window_duration, float):
+            windows = [(obs_times[n * shift], obs_times[n * shift] + window_duration) for n in range(n_windows)]
+    assert shift > 0, "shift must be strictly positive"
 
     idx_ranges = []  # index ranges into observation_times for each window
     s = 0
     for t_start, t_end in windows:
-        s += searchsorted(observation_times[s:], t_start, right=False).item()
+        s += searchsorted(obs_times[s:], t_start, right=False).item()
         e = (
-            s + searchsorted(observation_times[s:], t_end, right=True).item()
+            s + searchsorted(obs_times[s:], t_end, right=True).item()
         )  # index of first observation after the current window
         idx_ranges.append((s, e))
 
@@ -116,7 +144,7 @@ def process_4dvar_inputs(
     model_error_distribs: Distribution = None,
     dt: float = None,
     window_duration: Union[float, int] = None,
-    shift_fraction: float = None,
+    window_shift: Union[float, int] = None,
     discard_partial: bool = False,
     rollout_init: bool = True,
 ) -> Tuple[Tensor, Union[List, Tensor], State, Distribution]:
@@ -137,7 +165,8 @@ def process_4dvar_inputs(
         dt (float, optional): the prediction time step.
             Only used for weak-constraint when obs_op has an irregular time axis.
         window_duration (Union[float, int]): length of assimilation window in time units (float) or time steps (int)
-        shift_fraction (float, optional): shift between windows as fraction window length, default 0.25.
+        window_shift (Union[float, int], optional): shift between consecutive windows,
+            as a fraction of the window size (float) or as a number of time steps (int). Defaults to 0.25.
         discard_partial (bool, optional): Discard windows extending beyond final observation, defaults False.
         rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step,
             for weak-constraint 4DVar
@@ -159,7 +188,7 @@ def process_4dvar_inputs(
 
     if window_duration is not None:
         windows, idx_ranges = sliding_windows(
-            obs_op.time_axis, window_duration, shift_fraction=shift_fraction, discard_partial=discard_partial
+            obs_op.time_axis, window_duration, window_shift=window_shift, discard_partial=discard_partial
         )
         ntimepoints_init = idx_ranges[0][1] - idx_ranges[0][0]  # window length to define/check wc4dvar initialization
     else:
@@ -268,7 +297,7 @@ def sliding_window_4dvar(
     observations: ObservationSet,  # array or less
     obs_op: ObservationOperator,
     window_duration: Union[float, int],
-    shift_fraction: float = 0.25,
+    window_shift: Union[float, int] = 0.25,
     model_error_distribs: Distribution = None,
     discard_partial: bool = False,
     x_init: State = None,
@@ -276,6 +305,9 @@ def sliding_window_4dvar(
     static_inputs: State = None,
     background_prior: Distribution = None,
     dt: float = None,
+    optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
+    optimizer_pars: dict = None,
+    n_steps: int = 10,
     **kwargs,
 ) -> ListOfStates:
     """Weak or hard constraint 4DVAR for overlapping windows of observations.
@@ -286,7 +318,8 @@ def sliding_window_4dvar(
         observations (ObservatationSet): set of observations to be assimilated.
         obs_op (ObservationOperator): observation operator used to map between system states and observations
         window_duration (Union[float, int]): window length in time units
-        shift_fraction (float, optional): shift as fraction of window. Defaults to 0.25.
+        window_shift (Union[float, int], optional): shift between consecutive windows,
+            as a fraction of window size (float) or as a number of time steps (int). Defaults to 0.25.
         model_error_distribs (Distribution): distributions of model errors at each time step (None for hard constraint)
         dt (float, optional): the prediction time step. Only used when obs_op has an irregular time axis.
         discard_partial (bool, optional): Drop windows extending beyond last obs, default False.
@@ -315,7 +348,7 @@ def sliding_window_4dvar(
         model_error_distribs=model_error_distribs,
         dt=dt,
         window_duration=window_duration,
-        shift_fraction=shift_fraction,
+        window_shift=window_shift,
         discard_partial=discard_partial,
     )
     if background_prior is not None:
@@ -335,6 +368,9 @@ def sliding_window_4dvar(
             dynamic_inputs=dynamic_inputs[:, s : e - 1],
             static_inputs=static_inputs,
             background_prior=background_prior,
+            optimizer_class=optimizer_class,
+            optimizer_pars=optimizer_pars,
+            n_steps=n_steps,
             check_inputs=False,  # already checked once, don't need to check again for each window
         )
 
