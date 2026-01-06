@@ -33,6 +33,7 @@ dependencies:
   - pytest-cov
   - git
   - h5py
+  - netCDF4
   - pip:
       - onnxruntime-gpu
       - torch-tb-profiler
@@ -42,3 +43,4 @@ dependencies:
       - nbformat
       - nbconvert
       - git+https://codebase.helmholtz.cloud/m-dml/mdml-sim@main
+      - git+https://codebase.helmholtz.cloud/m-dml/tridiag@main

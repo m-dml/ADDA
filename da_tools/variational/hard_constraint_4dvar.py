@@ -126,7 +126,13 @@ def hc4dvar_single_window(
         )
 
     loss = HC4DVarLoss(
-        m_dyn, observations, obs_op, background_prior=background_prior, normalize=normalize
+        m_dyn,
+        observations,
+        obs_op,
+        dynamic_inputs,
+        static_inputs,
+        background_prior=background_prior,
+        normalize=normalize,
     )  # instantiate loss
 
     fields = optimize(

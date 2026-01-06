@@ -127,7 +127,7 @@ def process_extra_inputs(dynamic_inputs: State, static_inputs: State, time_axis:
         dynamic_inputs = State(TensorDict(batch_size=(1, T)), time_axis=time_axis)  # State with no fields
     else:
         assert isinstance(dynamic_inputs, State), "extra_inputs must be of type State"
-        assert dynamic_inputs.batch_size == (1, T), "shape mismatch"
+        assert dynamic_inputs.fields.batch_size == (1, T), "shape mismatch"
     if static_inputs is None:
         static_inputs = State(TensorDict(batch_size=(1, 1)))  # State with no fields
     return dynamic_inputs, static_inputs
@@ -443,7 +443,7 @@ def assemble_analysis(
     dynamic_inputs, static_inputs = process_extra_inputs(dynamic_inputs, static_inputs, time_axis)
     T = time_axis.nelement()
     analysis_fields = (
-        full_like(x_eachwin[0].fields[:1, :1], torch.nan).expand(1, T).clone()
+        full_like(x_eachwin[0].fields[:1, :1].clone().detach(), torch.nan).expand(1, T).clone()
     )  # clone() to actually copy the data
     # analysis is now a TensorDict with a singleton batch and time dimensions
 
