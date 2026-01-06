@@ -194,4 +194,3 @@ class TestVariational(TestCase):
                     is_weak,
                     m_dyn=m_id,
                 )
-
