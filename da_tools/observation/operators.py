@@ -230,7 +230,7 @@ class MaskedIidGaussianObsOpIrregularTime(ObservationOperator):
 
     Args:
         mask (State): mask fields per each variable
-        sigma (State): varience per each variable
+        sigma (State): variance per each variable. Should have the same time and spatial dimensions as mask.
     """
 
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
