@@ -38,7 +38,7 @@ class ObservationOperator(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def restrict_time_domain(self, tmin: float, tmax: float) -> ObservationOperator:
+    def restrict_time_domain(self, tmin: float, tmax: float):
         """Returns a new operator with a restricted time axis.
 
         Args:
