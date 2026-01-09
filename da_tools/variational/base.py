@@ -231,8 +231,9 @@ def process_4dvar_inputs(
         " da_tools.probability.distrubution"
         assert isinstance(model_error_distribs, DiagonalGaussian), "only diagonal Gaussian model error distributions"
         " are currently suported"
-        x_init = process_wc4dvar_init(x_init, m_dyn, background_prior, observations, obs_op, rollout_init=rollout_init)
-        if dt is None:
+        
+        if dt is None: # regularly-sampled observation time axis
+            x_init = process_wc4dvar_init(x_init, m_dyn, background_prior, observations, obs_op, rollout_init=rollout_init)
             model_error_distribs.mu = impose_batch_size(model_error_distribs.mu, (1, T - 1))
             model_error_distribs.sigma = impose_batch_size(model_error_distribs.sigma, (1, T - 1))
             assert same_shape(
