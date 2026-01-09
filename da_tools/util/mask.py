@@ -28,15 +28,10 @@ def interpolate_and_mask(x: State, mask: State) -> TensorDict:
     """
     dt = x.time_axis.diff()
     assert torch.allclose(dt, dt[0], atol=1e-6, rtol=1e-3), f"input x should be regularly sampled in time. {dt}"
-    x.time_axis
-    mask.time_axis
-    x_left_indexes = (mask.time_axis // dt[0]).to(torch.int)  # .unsqueeze(0)
+    x_left_indexes = (mask.time_axis // dt[0]).to(torch.int)
     x_right_indexes = x_left_indexes + 1
     x_right_weights = (mask.time_axis % dt[0]) / dt[0]
     x_left_weights = 1 - x_right_weights
-    # print(x_left_indexes, x_right_indexes, x_left_weights, x_right_weights)
-    # print(mask.time_axis)
-    # a = quarantedeux
     x_left, x_right = x.select_time_indexes(x_left_indexes), x.select_time_indexes(x_right_indexes)
     x_left.time_axis, x_right.time_axis = mask.time_axis, mask.time_axis
     x_interpolated = x_left_weights * x_left + x_right_weights * x_right
