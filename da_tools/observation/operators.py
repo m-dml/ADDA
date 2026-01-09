@@ -38,7 +38,7 @@ class ObservationOperator(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def restrict_time_domain(self, tmin: float, tmax: float):
+    def restrict_time_domain(self, tmin: float, tmax: float) -> ObservationOperator:
         """Returns a new operator with a restricted time axis.
 
         Args:
@@ -71,7 +71,7 @@ class IidGaussianObsOp(ObservationOperator):
             raise NotImplementedError
         return logp.sum(dim=1)  # sum over time axis
 
-    def sample(self, x: State) -> State:
+    def sample(self, x: State) -> FullStateObservationSet:
         """Sample observations given a state.
 
         Args:
@@ -141,7 +141,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             raise NotImplementedError
         return logp
 
-    def sample(self, x: State, sample_points: bool = None) -> State:
+    def sample(self, x: State, sample_points: bool = None) -> MaskedStateObservationSet:
         """Sample observations given a state.
 
         Args:
