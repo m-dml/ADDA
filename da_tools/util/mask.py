@@ -28,12 +28,14 @@ def time_interpolation_of_regular_state(x: State, time_axis: Tensor) -> TensorDi
     """
     dt = x.time_axis.diff()
     assert torch.allclose(dt, dt[0], atol=1e-6, rtol=1e-3), f"input x should be regularly sampled in time. {dt}"
-    assert x.time_axis[0] <= time_axis[0] and x.time_axis[-1] >= time_axis[-1], f"impossible to interpolate from window {(x.time_axis[0], x.time_axis[-1])} to window {(time_axis[0], time_axis[-1])}"
+    assert (
+        x.time_axis[0] <= time_axis[0] and x.time_axis[-1] >= time_axis[-1]
+    ), f"window {(x.time_axis[0], x.time_axis[-1])} does not contain window {(time_axis[0], time_axis[-1])}"
     x_left_indexes = ((time_axis - time_axis[0]) // dt[0]).to(torch.int)
     x_right_indexes = x_left_indexes + 1
     x_right_weights = (time_axis % dt[0]) / dt[0]
     x_left_weights = 1 - x_right_weights
-    x_left, x_right = x[:,x_left_indexes], x[:,x_right_indexes]
+    x_left, x_right = x[:, x_left_indexes], x[:, x_right_indexes]
     x_left.time_axis, x_right.time_axis = time_axis, time_axis
     x_interpolated = x_left_weights * x_left + x_right_weights * x_right
     return x_interpolated
