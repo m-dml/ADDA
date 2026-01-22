@@ -226,7 +226,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
         return State(H_fields, time_axis=result_time_axis)
 
 
-class MaskedIidGaussianObsOpIrregularTime(ObservationOperator):
+class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
     """Masked Identity Gaussian observation operator. It is assumed that the first input of the log-prob always has a
     regular time axis. The log-prob is computed by linearly interpolating the state variable to the observation time
     axis.
@@ -285,7 +285,7 @@ class MaskedIidGaussianObsOpIrregularTime(ObservationOperator):
             tmin (float): beginning of new time domain
             tmax (float): end of new time domain
         """
-        return MaskedIidGaussianObsOpIrregularTime(
+        return MaskedIidGaussianTimeInterpolatedObsOp(
             self.mask.restrict_time_domain(tmin, tmax),
             self.sigma.restrict_time_domain(tmin, tmax),
             sample_points=self.sample_points,

@@ -3,7 +3,7 @@ from unittest import TestCase
 
 import numpy as np
 import torch
-from da_tools.observation.operators import MaskedIidGaussianObsOpIrregularTime, random_sparse_noisy_obs
+from da_tools.observation.operators import MaskedIidGaussianTimeInterpolatedObsOp, random_sparse_noisy_obs
 from da_tools.probability.distributions import DiagonalGaussian
 from da_tools.system.state import State
 from da_tools.util.initialization import naive_initialization
@@ -229,7 +229,7 @@ class TestVariational(TestCase):
 
         groundtruth, obs_op, observations = random_sparse_noisy_obs(true_ts, noise_amplitude, p_obs)
         initialization = naive_initialization(observations)
-        obs_op = MaskedIidGaussianObsOpIrregularTime(obs_op.mask, obs_op.sigma, obs_op.sample_points)
+        obs_op = MaskedIidGaussianTimeInterpolatedObsOp(obs_op.mask, obs_op.sigma, obs_op.sample_points)
 
         T = groundtruth.time_axis.nelement()
         model_error_shape = (1, T - 1, n_variables)
