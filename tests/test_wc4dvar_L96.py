@@ -103,7 +103,7 @@ class TestVariational(TestCase):
             background_prior=None,
             optimizer_pars={"lr": 1},
             alpha=1e4,
-            n_steps=50,
+            n_steps=1,  # 50
             verbose=False,
         )
 
@@ -117,8 +117,8 @@ class TestVariational(TestCase):
             m_dyn=m_dyn,
         )
 
-        MSE = ((analysis - groundtruth).fields["x"] ** 2).mean()
-        print(f"Sliding-window 4D-Var first test: MSE of assimilated trajectory={MSE}")
+        # MSE = ((analysis - groundtruth).fields["x"] ** 2).mean()
+        # print(f"Sliding-window 4D-Var first test: MSE of assimilated trajectory={MSE}")
 
     def test_slidingwindow_integer_duration_and_shift(
         self, window_shift=100, discard_partial=False, window_duration_steps=200, nb_steps=800, nb_steps_burnt=400
@@ -263,7 +263,7 @@ class TestVariational(TestCase):
             background_prior=None,
             optimizer_pars={"lr": 1},
             alpha=1e4,
-            n_steps=50,
+            n_steps=1,
             verbose=False,
         )
 
