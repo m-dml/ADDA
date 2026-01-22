@@ -28,7 +28,10 @@ class Distribution(ABC):
     @property
     @abstractmethod
     def mean(self):
-        """Mean of distribution on states."""
+        """Mean of distribution on states.
+
+        Requires a time_axis attribute.
+        """
         raise NotImplementedError
 
     def __getitem__(self, key):

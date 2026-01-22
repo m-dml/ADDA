@@ -27,8 +27,7 @@ class WC4DVarLoss(_Loss):
         alpha: float = 1.0,
         background_prior: Distribution = None,
         normalize: bool = False,
-        dt: float = None,
-        x_time_axis: Tensor = None,
+        state_time_axis: Tensor = None,
     ):
         """Loss for weak constraint 4dvar.
 
@@ -42,9 +41,8 @@ class WC4DVarLoss(_Loss):
             alpha (float, optional): weighting factor for model error loss term. Defaults to 1.0.
             background_prior (Distribution, optional): prior on initial state. Defaults to None.
             normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
-            dt (float, optional): the prediction time step. Only used when obs_op has an irregular time axis.
-            x_time_axis (float, optional): the time axis for the optimized x.
-                Only used when the observation time axis is irregular.
+            state_time_axis (Tensor, optional): The time axis for the optimized x. Has to be regular.
+                If unspecified, tries using obs_op.time_axis instead.
         """
         super().__init__()
         (
@@ -68,23 +66,13 @@ class WC4DVarLoss(_Loss):
             background_prior,
             normalize,
         )
-        T = obs_op.time_axis.nelement()
-        obs_op_dt = obs_op.time_axis.diff()
-        if torch.allclose(obs_op_dt, obs_op_dt[0], atol=1e-6, rtol=1e-3):
-            assert (
-                dt is None
-            ), "When the observation operator has a regular time axis, dt is expected to be unspecified."
-            self.dt = obs_op_dt[0]
-            self.x = State(TensorDict(batch_size=(1, T)), time_axis=obs_op.time_axis)
-        else:
-            assert (
-                dt is not None
-            ), "When the observation operator has an irregular time axis, dt is expected to be specified."
-            assert (
-                x_time_axis is not None
-            ), "When the observation operator has an irregular time axis, x_time_axis is expected to be specified."
-            self.dt = dt
-            self.x = State(TensorDict(batch_size=(1, x_time_axis.nelement())), x_time_axis)
+        self.state_time_axis = obs_op.time_axis if state_time_axis is None else state_time_axis
+        assert torch.allclose(
+            self.state_time_axis.diff(), self.state_time_axis.diff()[0], atol=1e-6, rtol=1e-3
+        ), f"Only regular state_time_axis are supported for wc4dvar, but the provided one is {self.state_time_axis}"
+        self.state_time_axis = state_time_axis
+        self.dt = self.state_time_axis.diff()[0]
+        self.x = State(TensorDict(batch_size=(1, self.state_time_axis.nelement())), self.state_time_axis)
 
     def forward(self, fields: TensorDict) -> Tensor:
         """Compute loss function.
@@ -125,7 +113,7 @@ def wc4dvar_single_window(
     alpha: float = 1.0,
     background_prior: Distribution = None,
     normalize: bool = False,
-    dt: float = None,
+    state_time_axis: Tensor = None,
     optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
     scheduler_class: Type[LRScheduler] = None,
@@ -144,12 +132,14 @@ def wc4dvar_single_window(
         model_error_distribs: distributions of model errors at each time step
         x_init (State): first guess of state trajectory. Uses background prior mean if None. Should have a leading batch
           dimension, followed by a time dimension.
+        state_time_axis (Tensor, optional): the time axis for the optimized x. Has to be regular.
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
         alpha (float, optional): weighting factor for model error loss term. Defaults to 1.0.
         background_prior: prior distribution of the initial state, defaults to None.
         normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
-        dt (float, optional): the prediction time step. Only used when obs_op has an irregular time axis.
+        state_time_axis (Tensor, optional): The time axis on which the assimilated state should be defined.
+            If unspecified, uses the time axis of x_init if possible, otherwise the time axis of obs_op.
         optimizer: class of a pytorch optimizer
         optimizer_pars: dictionary containing parameters for optimizer (learning rate etc.)
         n_steps: int indicating the number of optimizer steps
@@ -160,7 +150,7 @@ def wc4dvar_single_window(
         x0: optimized state trajectory. first dimension is batch, second is time.
     """
     if check_inputs:
-        dynamic_inputs, static_inputs, x_init, _, _, model_error_distribs = process_4dvar_inputs(
+        dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, model_error_distribs = process_4dvar_inputs(
             obs_op,
             m_dyn,
             dynamic_inputs,
@@ -169,10 +159,9 @@ def wc4dvar_single_window(
             background_prior=background_prior,
             observations=observations,
             model_error_distribs=model_error_distribs,
-            dt=dt,
+            state_time_axis=state_time_axis,
             rollout_init=rollout_init,
         )
-    x_time_axis = None if dt is None else x_init.time_axis
     loss = WC4DVarLoss(
         m_dyn,
         observations,
@@ -183,8 +172,7 @@ def wc4dvar_single_window(
         alpha=alpha,
         background_prior=background_prior,
         normalize=normalize,
-        dt=dt,
-        x_time_axis=x_time_axis,
+        state_time_axis=state_time_axis,
     )
 
     fields = optimize(
@@ -213,6 +201,9 @@ def wc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
         discard_partial (bool, optional): Drop windows extending beyond last obs, default False.
         x_init (State): first guess of state trajectory. Uses prior mean if None.
           Should have leading batch, then time dimension
+        state_time_axis (Tensor, optional): The time axis on which the assimilated state should be defined.
+            Has to be regular.
+            If unspecified, uses the time axis of x_init if possible, otherwise the time axis of obs_op.
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
         background_prior (StateDistribution, optional): background prior for first window. Defaults to None.

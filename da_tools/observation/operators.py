@@ -9,7 +9,7 @@ from da_tools.observation.data import (
     ObservationSet,
 )
 from da_tools.system.state import State
-from da_tools.util.mask import interpolate_and_mask, mask_like, mask_like_from_tensor, mask_state
+from da_tools.util.mask import mask_like, mask_like_from_tensor, mask_state, time_interpolation_of_regular_state
 from da_tools.util.state_space import same_shape, weighted_sse
 from tensordict import TensorDict
 from torch import full_like, Tensor
@@ -91,7 +91,8 @@ class IidGaussianObsOp(ObservationOperator):
 
 
 class MaskedIidGaussianObsOp(ObservationOperator):
-    """Masked Identity Gaussian observation operator.
+    """Masked Identity Gaussian observation operator. This operator assumes that the first 2 inputs of its log-prob
+    method always share a common time axis. This time axis may be regular or irregular.
 
     Args:
         mask (State): mask fields per each variable
@@ -226,7 +227,9 @@ class MaskedIidGaussianObsOp(ObservationOperator):
 
 
 class MaskedIidGaussianObsOpIrregularTime(ObservationOperator):
-    """Masked Identity Gaussian observation operator.
+    """Masked Identity Gaussian observation operator. It is assumed that the first input of the log-prob always has a
+    regular time axis. The log-prob is computed by linearly interpolating the state variable to the observation time
+    axis.
 
     Args:
         mask (State): mask fields per each variable
@@ -245,7 +248,12 @@ class MaskedIidGaussianObsOpIrregularTime(ObservationOperator):
             normalized (bool): whether to normalize log probability
         """
         if isinstance(y, MaskedStateObservationSet):
-            yhat = interpolate_and_mask(x, self.mask)
+            if len(y.state.time_axis) == 0:
+                return torch.zeros(
+                    1,
+                )
+            x_interpolated = time_interpolation_of_regular_state(x, self.mask.time_axis)
+            yhat = mask_state(x_interpolated, self.mask)
             sigma = mask_state(self.sigma, self.mask)
             logp = -weighted_sse(yhat, y.values, sigma)
         elif isinstance(y, GriddedPointObservationSet):
@@ -277,7 +285,7 @@ class MaskedIidGaussianObsOpIrregularTime(ObservationOperator):
             tmin (float): beginning of new time domain
             tmax (float): end of new time domain
         """
-        return MaskedIidGaussianObsOp(
+        return MaskedIidGaussianObsOpIrregularTime(
             self.mask.restrict_time_domain(tmin, tmax),
             self.sigma.restrict_time_domain(tmin, tmax),
             sample_points=self.sample_points,

@@ -1,8 +1,9 @@
 from functools import partial
 from unittest import TestCase
 
+import numpy as np
 import torch
-from da_tools.observation.operators import random_sparse_noisy_obs
+from da_tools.observation.operators import MaskedIidGaussianObsOpIrregularTime, random_sparse_noisy_obs
 from da_tools.probability.distributions import DiagonalGaussian
 from da_tools.system.state import State
 from da_tools.util.initialization import naive_initialization
@@ -95,7 +96,7 @@ class TestVariational(TestCase):
             observations,
             obs_op,
             model_error_distribs=model_error_distribs,
-            x_init=initialization[:, :window_duration_steps],
+            x_init=initialization,
             window_duration=window_duration,
             window_shift=shift_fraction,
             discard_partial=discard_partial,
@@ -133,7 +134,7 @@ class TestVariational(TestCase):
             observations,
             obs_op,
             model_error_distribs=model_error_distribs,
-            x_init=initialization[:, :window_duration_steps],
+            x_init=initialization,
             window_duration=window_duration_steps,
             window_shift=window_shift,
             discard_partial=discard_partial,
@@ -171,7 +172,7 @@ class TestVariational(TestCase):
             observations,
             obs_op,
             model_error_distribs=model_error_distribs,
-            x_init=initialization[:, :window_duration_steps],
+            x_init=initialization,
             window_duration=window_duration_steps,
             window_shift=window_shift,
             discard_partial=discard_partial,
@@ -197,3 +198,81 @@ class TestVariational(TestCase):
         )
 
         ((analysis - groundtruth).fields["x"] ** 2).mean()
+
+    def test_slidingwindow_irregular_obs_time(
+        self,
+        shift_fraction=0.4,
+        discard_partial=False,
+        window_duration_steps=200,
+        nb_steps=800,
+        nb_steps_burnt=400,
+        n_variables=40,
+        dt=0.01,
+        noise_amplitude=0.1,
+        p_obs=0.25,
+        forcing=8.0,
+    ):
+        nb_steps_total = nb_steps + nb_steps_burnt
+        initial_state = State(torch.randn(1, 1, n_variables))
+        forecast_steps = torch.rand(nb_steps_total) * nb_steps_total * dt
+        forecast_steps = torch.sort(forecast_steps).values
+        forecast_steps = torch.unique_consecutive(forecast_steps)  # remove potential duplicated values
+        forward_operator = L96Simulator(forcing=8.0)
+        m_dyn = partial(next_step_function, forward_operator)
+
+        ts = forward_operator.integrate(time=forecast_steps, state=initial_state.fields["x"].reshape(1, -1)).squeeze()
+        true_ts = ts[nb_steps_burnt:]
+        true_ts = State(
+            true_ts.reshape(1, *true_ts.shape),
+            time_axis=forecast_steps[nb_steps_burnt:] - forecast_steps[nb_steps_burnt],
+        )
+
+        groundtruth, obs_op, observations = random_sparse_noisy_obs(true_ts, noise_amplitude, p_obs)
+        initialization = naive_initialization(observations)
+        obs_op = MaskedIidGaussianObsOpIrregularTime(obs_op.mask, obs_op.sigma, obs_op.sample_points)
+
+        T = groundtruth.time_axis.nelement()
+        model_error_shape = (1, T - 1, n_variables)
+        model_error_distribs = DiagonalGaussian(
+            torch.zeros(*model_error_shape),
+            torch.ones(*model_error_shape),
+        )
+
+        window_duration = window_duration_steps * (groundtruth.time_axis[1] - groundtruth.time_axis[0])
+
+        state_time_axis = torch.arange(0, (nb_steps - 1 + 0.01) * dt, dt, dtype=torch.float64)  # regular time sampling
+        interpolated_init_tensor = torch.zeros((1, len(state_time_axis), n_variables))
+        for i in range(n_variables):
+            interpolated_init_tensor[0, :, i] = torch.Tensor(
+                np.interp(state_time_axis, initialization.time_axis, initialization.fields["x"][0, :, i])
+            )
+        initialization = State(
+            TensorDict(x=interpolated_init_tensor, batch_size=[1, len(state_time_axis)]), time_axis=state_time_axis
+        )  # interpolated init on a regular time axis
+
+        x_eachwin, windows, idx_ranges = wc4dvar_sliding_window(
+            m_dyn,
+            observations,
+            obs_op,
+            model_error_distribs=model_error_distribs,
+            x_init=initialization,
+            state_time_axis=state_time_axis,
+            window_duration=window_duration,
+            window_shift=shift_fraction,
+            discard_partial=discard_partial,
+            background_prior=None,
+            optimizer_pars={"lr": 1},
+            alpha=1e4,
+            n_steps=50,
+            verbose=False,
+        )
+
+        is_weak = True
+
+        analysis = assemble_analysis(
+            x_eachwin,
+            idx_ranges,
+            state_time_axis,
+            is_weak,
+            m_dyn=m_dyn,
+        )
