@@ -142,20 +142,6 @@ class State(ABC):
             assert key.ndim == 1, "binary masking along batch dimension only"  # allow time also?
             assert key.nelement() == self.fields.batch_size[0], "size mismatch"
             return State(self.fields[key], self.time_axis)
-        elif isinstance(key, Tensor) and not torch.is_floating_point(key):  # if key is a Tensor with integer values
-            if key.ndim == 1:  # we assume the key corresponds to index of the time dimension
-                return State(self.fields[:, key], self.time_axis[key])
-            elif key.ndim == 2:  # batch and time dimension
-                print(self.fields.batch_size, key)
-                assert (
-                    key.shape[0] == 1
-                ), "when selecting time steps, only one index can be chosen on the batch dimension"
-                return State(self.fields[key], self.time_axis[key[0, :]])
-            else:
-                raise KeyError(
-                    f"index selection is only possible over batch and time dimensions but key has shape {key.shape}"
-                )
-            return State(self.fields[key])
         else:
             raise KeyError("invalid key")
 
