@@ -42,6 +42,7 @@ class HC4DVarLoss(_Loss):
             static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
             background_prior (StateDistribution): prior distribution on initial state. Defaults to None.
             normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
+            state_time_axis (Tensor): time axis of simulated system states
         """
         super().__init__()
         self.m_dyn, self.observations, self.obs_op, self.dynamic_inputs, self.static_inputs, self.background_prior = (
