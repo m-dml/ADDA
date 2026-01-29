@@ -270,6 +270,7 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
 
         Args:
             x (State): current system state variables
+            sample_points (bool): if true, uses a sparse data structure when sampling observation data
         """
         sample_points = self.sample_points if sample_points is None else sample_points
         if sample_points:  # return a GriddedPointObservationSet, more compact for sparse observations
