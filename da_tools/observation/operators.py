@@ -234,6 +234,7 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
     Args:
         mask (State): mask fields per each variable
         sigma (State): variance per each variable. Should have the same time and spatial dimensions as mask.
+        sample_points (bool): if true, uses a sparse data structure to sample observation data
     """
 
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
