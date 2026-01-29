@@ -27,7 +27,7 @@ def interp_initialization(observations: ObservationSet, kind="linear", default_v
     ), f"interp_initialization not supported for observations of type {type(observations)}"
     init = full_like(observations.state.fields, torch.nan)
     B, T = observations.state.fields.batch_size
-    assert B == 1, "batching is not support by interp_initialization"
+    assert B == 1, f"batching is not supported by interp_initialization but batch size is {B, T}"
     time_axis = observations.state.time_axis
     # print(time_axis, time_axis.device)
     with torch.no_grad():

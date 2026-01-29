@@ -9,7 +9,7 @@ from da_tools.observation.data import (
     ObservationSet,
 )
 from da_tools.system.state import State
-from da_tools.util.mask import mask_like, mask_like_from_tensor, mask_state
+from da_tools.util.mask import mask_like, mask_like_from_tensor, mask_state, time_interpolation_of_regular_state
 from da_tools.util.state_space import same_shape, weighted_sse
 from tensordict import TensorDict
 from torch import full_like, Tensor
@@ -71,7 +71,7 @@ class IidGaussianObsOp(ObservationOperator):
             raise NotImplementedError
         return logp.sum(dim=1)  # sum over time axis
 
-    def sample(self, x: State) -> State:
+    def sample(self, x: State) -> FullStateObservationSet:
         """Sample observations given a state.
 
         Args:
@@ -91,7 +91,8 @@ class IidGaussianObsOp(ObservationOperator):
 
 
 class MaskedIidGaussianObsOp(ObservationOperator):
-    """Masked Identity Gaussian observation operator.
+    """Masked Identity Gaussian observation operator. This operator assumes that the first 2 inputs of its log-prob
+    method always share a common time axis. This time axis may be regular or irregular.
 
     Args:
         mask (State): mask fields per each variable
@@ -141,7 +142,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             raise NotImplementedError
         return logp
 
-    def sample(self, x: State, sample_points: bool = None) -> State:
+    def sample(self, x: State, sample_points: bool = None) -> MaskedStateObservationSet:
         """Sample observations given a state.
 
         Args:
@@ -213,20 +214,6 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             # No observations - create empty matrix
             H_t = torch.zeros(0, n_variables, dtype=torch.float32)
 
-        # # Create H matrix
-        # if n_obs_t > 0:
-        #     H_t = torch.zeros(n_obs_t, n_variables, dtype=torch.float32)
-        #     obs_idx = 0
-        #     for var_idx in range(n_variables):
-        #         if mask_t[var_idx].item():  # Convert tensor to Python bool
-        #             H_t[obs_idx, var_idx] = 1.0
-        #             obs_idx += 1
-        # else:
-        #     # No observations - create empty matrix
-        #     H_t = torch.zeros(0, n_variables, dtype=torch.float32)
-
-        # Create TensorDict with proper batch structure
-        # Shape: (1, 1, n_obs, n_variables) to match expected indexing H_t = H_state.fields['x'][0, 0, :, :]
         H_tensor = H_t.unsqueeze(0).unsqueeze(0)
 
         H_fields = TensorDict(x=H_tensor, batch_size=(1, 1))
@@ -237,6 +224,74 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             result_time_axis = self.time_axis[idx_time : idx_time + 1]  # Single time point
 
         return State(H_fields, time_axis=result_time_axis)
+
+
+class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
+    """Masked Identity Gaussian observation operator. It is assumed that the first input of the log-prob always has a
+    regular time axis. The log-prob is computed by linearly interpolating the state variable to the observation time
+    axis.
+
+    Args:
+        mask (State): mask fields per each variable
+        sigma (State): variance per each variable. Should have the same time and spatial dimensions as mask.
+        sample_points (bool): if true, uses a sparse data structure to sample observation data
+    """
+
+    def __init__(self, mask: State, sigma: State, sample_points: bool = False):
+        self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
+
+    def log_prob(self, x: State, y: State, normalized: bool = False) -> float:
+        """Compute log likelihood probability.
+
+        Args:
+            x (State): current system state variables
+            y (State): current observed system state
+            normalized (bool): whether to normalize log probability
+        """
+        if isinstance(y, MaskedStateObservationSet):
+            if len(y.state.time_axis) == 0:
+                return torch.zeros(
+                    1,
+                )
+            x_interpolated = time_interpolation_of_regular_state(x, self.mask.time_axis)
+            yhat = mask_state(x_interpolated, self.mask)
+            sigma = mask_state(self.sigma, self.mask)
+            logp = -weighted_sse(yhat, y.values, sigma)
+        elif isinstance(y, GriddedPointObservationSet):
+            raise NotImplementedError
+        else:
+            raise TypeError("invalid ObservationSet class")
+
+        if normalized:
+            raise NotImplementedError
+        return logp
+
+    def sample(self, x: State, sample_points: bool = None) -> State:
+        """Sample observations given a state.
+
+        Args:
+            x (State): current system state variables
+            sample_points (bool): if true, uses a sparse data structure when sampling observation data
+        """
+        sample_points = self.sample_points if sample_points is None else sample_points
+        if sample_points:  # return a GriddedPointObservationSet, more compact for sparse observations
+            raise NotImplementedError
+        else:
+            fields = x.fields + torch.randn_like(x.fields) * self.sigma.fields
+            return MaskedStateObservationSet(State(fields, time_axis=x.time_axis), self.mask)
+
+    def restrict_time_domain(self, tmin: float, tmax: float):
+        """Returns a new operator with a restricted time axis.
+
+        Args:
+            tmin (float): beginning of new time domain
+            tmax (float): end of new time domain
+        """
+        return MaskedIidGaussianTimeInterpolatedObsOp(
+            self.mask.restrict_time_domain(tmin, tmax),
+            self.sigma.restrict_time_domain(tmin, tmax),
+            sample_points=self.sample_points,
+        )
 
 
 def expand_sigma(sigma: Union[float, Tensor, dict, TensorDict], state_shape: Union[torch.Size, List, Tuple, Dict]):

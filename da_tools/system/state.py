@@ -1,3 +1,4 @@
+import warnings
 from abc import ABC
 from textwrap import indent
 from typing import Dict, Union
@@ -77,7 +78,7 @@ class State(ABC):
         new_state = self.clone()
         new_state.fields = new_state.fields.expand(B, T)
         new_state.time_axis = check_time_axis(time_axis, T)
-        return new_state
+        return new_state.clone()
 
     def detach(self):
         """Detach from computation graph. See torch.Tensor.detach().
@@ -94,6 +95,9 @@ class State(ABC):
             State: cloned State.
         """
         return State(self.fields.clone(), self.time_axis.clone())
+
+    def requires_grad_(self, requires_grad=True):
+        return State(self.fields.requires_grad_(requires_grad), self.time_axis.requires_grad_(requires_grad))
 
     def fill_(self, val: Union[float, Dict]):
         """Fill values of state trajectory. See fill_ methods of Tensor and TensorDict.
@@ -170,7 +174,7 @@ class State(ABC):
 
     def __rmul__(self, other):
         """Right multiplication."""
-        if isnumber(other):
+        if isnumber(other) or isinstance(other, Tensor):
             return State(self.fields * other, self.time_axis)
         else:
             raise NotImplementedError()
@@ -241,6 +245,8 @@ def check_time_axis(time_axis, T):
         return torch.arange(T)
     else:
         assert (
-            isinstance(time_axis, Tensor) and time_axis.ndim == 1 and time_axis.nelement() == T and T > 0
-        ), "invalid time_axis"
+            isinstance(time_axis, Tensor) and time_axis.ndim == 1 and time_axis.nelement() == T  # and T > 0
+        ), f"invalid time_axis {time_axis} with T={T}"
+        if T == 0:
+            warnings.warn("Instantiating an empty State")
         return time_axis

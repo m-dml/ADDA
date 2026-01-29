@@ -28,6 +28,7 @@ class HC4DVarLoss(_Loss):
         static_inputs: State = None,
         background_prior: Distribution = None,
         normalize: bool = False,
+        state_time_axis: Tensor = None,
     ):
         """Initialize loss.
 
@@ -41,6 +42,7 @@ class HC4DVarLoss(_Loss):
             static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
             background_prior (StateDistribution): prior distribution on initial state. Defaults to None.
             normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
+            state_time_axis (Tensor): time axis of simulated system states
         """
         super().__init__()
         self.m_dyn, self.observations, self.obs_op, self.dynamic_inputs, self.static_inputs, self.background_prior = (
@@ -53,6 +55,7 @@ class HC4DVarLoss(_Loss):
         )
         self.x0 = State(TensorDict(batch_size=(1, 1)), time_axis=obs_op.time_axis[0:1])
         self.normalize = normalize
+        self.state_time_axis = state_time_axis if state_time_axis is not None else obs_op.time_axis
 
     def forward(self, fields: TensorDict) -> Tensor:
         """Compute loss function.
@@ -64,7 +67,7 @@ class HC4DVarLoss(_Loss):
             Tensor: loss value, summed over fields and all dimensions, and averaged over the batch
         """
         self.x0.fields = fields
-        x_all = rollout(self.m_dyn, self.obs_op.time_axis, self.x0, self.dynamic_inputs, self.static_inputs)
+        x_all = rollout(self.m_dyn, self.state_time_axis, self.x0, self.dynamic_inputs, self.static_inputs)
         logp = 0 if self.background_prior is None else self.background_prior.log_prob(self.x0.fields).squeeze(1)
         # logp now has only a single singleton batch dimension
 
@@ -81,6 +84,7 @@ def hc4dvar_single_window(
     observations: ObservationSet,
     obs_op: ObservationSet,
     x_init: State = None,
+    state_time_axis=None,
     dynamic_inputs: State = None,
     static_inputs: State = None,
     background_prior: Distribution = None,
@@ -101,6 +105,7 @@ def hc4dvar_single_window(
         obs_op (ObservationOperator): observation operator used to map between system states and observations
         x_init (State): first guess of initial state for the first window. uses background prior mean if None.
           Should have a leading time dimension of length 1.
+        state_time_axis (float, optional): the time axis for the state predictions during optimization.
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
         background_prior (StateDistribution): prior distribution on initial state
@@ -115,7 +120,7 @@ def hc4dvar_single_window(
         x0 (State): optimized initial state
     """
     if check_inputs:
-        dynamic_inputs, static_inputs, x_init, _, _, _ = process_4dvar_inputs(
+        dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, _ = process_4dvar_inputs(
             obs_op,
             m_dyn,
             dynamic_inputs,
@@ -123,6 +128,7 @@ def hc4dvar_single_window(
             x_init=x_init,
             background_prior=background_prior,
             observations=observations,
+            state_time_axis=state_time_axis,
         )
 
     loss = HC4DVarLoss(
@@ -133,6 +139,7 @@ def hc4dvar_single_window(
         static_inputs,
         background_prior=background_prior,
         normalize=normalize,
+        state_time_axis=state_time_axis,
     )  # instantiate loss
 
     fields = optimize(
