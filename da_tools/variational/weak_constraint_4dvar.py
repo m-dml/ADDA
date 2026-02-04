@@ -120,6 +120,7 @@ def wc4dvar_single_window(
     scheduler_pars: dict = None,
     n_steps: int = 10,
     verbose: bool = False,
+    loss_list: list = None,
     check_inputs: bool = True,
     rollout_init: bool = True,
 ):
@@ -144,6 +145,7 @@ def wc4dvar_single_window(
         optimizer_pars: dictionary containing parameters for optimizer (learning rate etc.)
         n_steps: int indicating the number of optimizer steps
         verbose (bool): if True, print loss at each iteration. default is False
+        loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place.
         check_inputs: if False, input checking is skipped
         rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step
     Returns:
@@ -184,6 +186,7 @@ def wc4dvar_single_window(
         scheduler_pars,
         n_steps=n_steps,
         verbose=verbose,
+        loss_list=loss_list,
     )
     return State(fields, time_axis=x_init.time_axis)
 
