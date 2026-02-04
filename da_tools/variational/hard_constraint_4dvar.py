@@ -91,6 +91,7 @@ def hc4dvar_single_window(
     scheduler_pars: dict = None,
     n_steps: int = 10,
     verbose: bool = False,
+    loss_list: list = None,
     check_inputs: bool = True,
 ) -> State:
     """Hard constraint 4DVAR for a single window of observations.
@@ -109,6 +110,7 @@ def hc4dvar_single_window(
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
         n_steps (int): the number of optimization steps
         verbose (bool): if True, print loss at each iteration. default is False
+        loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place.
         check_inputs: if False, input checking is skipped
 
     Returns:
@@ -144,6 +146,7 @@ def hc4dvar_single_window(
         scheduler_pars,
         n_steps=n_steps,
         verbose=verbose,
+        loss_list=loss_list,
     )
     return State(fields, time_axis=x_init.time_axis)
 

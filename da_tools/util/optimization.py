@@ -16,6 +16,7 @@ def optimize(
     scheduler_pars: dict = None,
     n_steps: int = 10,
     verbose: bool = False,
+    loss_list: list = None,
 ) -> Union[Tensor, TensorDict]:
     """
 
@@ -28,6 +29,7 @@ def optimize(
         scheduler_pars (dict): dict of scheduler parameters
         n_steps (int): number of optimizer steps
         verbose (bool): if True, print loss at each iteration. default is False
+        loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place.
 
     Returns:
         x (Union[Tensor, TensorDict]): optimized inputs to f
@@ -47,6 +49,10 @@ def optimize(
         scheduler_pars = scheduler_pars or {}
         scheduler = scheduler_class(optimizer=optimizer, **scheduler_pars)
 
+    if loss_list is not None:
+        assert isinstance(loss_list, list), "loss_list should be None or an empty list"
+        assert not loss_list, "loss_list should be None or an empty list, but it is not empty"
+
     for i_opt in range(n_steps):
 
         def closure():
@@ -62,6 +68,8 @@ def optimize(
                 loss.backward()
             if verbose:
                 print(f"iteration {i_opt}: loss = {loss}")
+            if isinstance(loss_list, list):
+                loss_list.append(loss.item())
             return loss
 
         optimizer.step(closure)
