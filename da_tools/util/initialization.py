@@ -29,7 +29,6 @@ def interp_initialization(observations: ObservationSet, kind="linear", default_v
     B, T = observations.state.fields.batch_size
     assert B == 1, f"batching is not supported by interp_initialization but batch size is {B, T}"
     time_axis = observations.state.time_axis
-    # print(time_axis, time_axis.device)
     with torch.no_grad():
         for key, mask in observations.mask.fields.items():
             init_vals, mask_vals, obs_vals = (  # remove batch axis from each tensor
@@ -68,6 +67,7 @@ def fast_initialization_hard_constraint(observations: ObservationSet, default_va
 
     Args:
         observations: a set of possibly noisy observations.
+        kind: the kind of interpolation to perform. Refer to scipy.interpolate.interp1d for details.
         default_value: the value to attribute to variables that are not observed.
         clone: a boolean indicating whether to clone before outputting the initialization.
     """

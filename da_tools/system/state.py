@@ -47,6 +47,9 @@ class State(ABC):
         for k, v in self.fields.items():
             self.shape[k] = v.shape
 
+    def n_fields(self):
+        return len(self.fields.keys())
+
     def restrict_time_domain(self, tmin, tmax):
         """Returns a new State with a restricted time axis.
 
