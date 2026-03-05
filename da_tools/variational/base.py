@@ -125,7 +125,6 @@ def sliding_windows(
             s + searchsorted(state_time_axis[s:], t_end, right=True).item()
         )  # index of first observation after the current window
         idx_ranges.append((s, e))
-
     return torch.tensor(windows), idx_ranges
 
 
@@ -164,7 +163,6 @@ def process_4dvar_inputs(
     observations: ObservationSet,
     state_time_axis: Tensor = None,
     model_error_distribs: Distribution = None,
-    dt: float = None,
     window_duration: Union[float, int] = None,
     window_shift: Union[float, int] = None,
     discard_partial: bool = False,
@@ -184,8 +182,6 @@ def process_4dvar_inputs(
         observations (ObservatationSet): observations data to be assimilated
         model_error_distribs (StateDistribution): distributions of model errors at
           each time step. Must have length 1 on batch axis.
-        dt (float, optional): the prediction time step.
-            Only used for weak-constraint when obs_op has an irregular time axis.
         state_time_axis (Tensor, optional): The time axis on which the assimilated state should be defined.
             If unspecified, uses the time axis of x_init if possible, otherwise the time axis of obs_op.
         window_duration (Union[float, int]): length of assimilation window in time units (float) or time steps (int)
@@ -329,10 +325,12 @@ def sliding_window_4dvar(
     dynamic_inputs: State = None,
     static_inputs: State = None,
     background_prior: Distribution = None,
+    covariance_factors: Union[float, int, list] = 1,
     state_time_axis: Tensor = None,
     optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
     n_steps: int = 10,
+    verbose=0,
     **kwargs,
 ) -> ListOfStates:
     """Weak or hard constraint 4DVAR for overlapping windows of observations.
@@ -354,6 +352,8 @@ def sliding_window_4dvar(
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
         background_prior (StateDistribution, optional): background prior for first window. Defaults to None.
+        covariance_factors (Union[float, int, list]): factors of the covariance matrix
+          for all prior terms after the first window
         optimizer_class: class of a pytorch optimizer, default is LBFGS
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
         n_steps (int): the number of optimization steps
@@ -385,9 +385,14 @@ def sliding_window_4dvar(
         window_shift=window_shift,
         discard_partial=discard_partial,
     )
+    device = x_init.device
     dt = (state_time_axis[-1] - state_time_axis[0]) / len(state_time_axis)  # mean time step
     if background_prior is not None:
         assert isinstance(background_prior, DiagonalGaussian), "background prior must be diagonal Gaussian."
+        first_background_prior = DiagonalGaussian(background_prior.mu, background_prior.sigma)  # copy for later
+    if type(covariance_factors) in [int, float]:
+        covariance_factors = [covariance_factors for i in range(len(idx_ranges) - 1)]
+    assert isinstance(covariance_factors, list), "covariance_factors must be int, float or list"
 
     x_eachwin = []  # IC (hc) or state trajectory (wc) for each window
     if is_weak:
@@ -398,14 +403,16 @@ def sliding_window_4dvar(
     first_ind = 0
 
     for i, ((s, e), (t_s, t_e)) in enumerate(zip(idx_ranges, windows)):
+        if verbose:
+            print(f"Time steps {s} to {e}")
         if is_weak and i == 0:
             x_init = x_init.restrict_time_domain(t_s, t_e + 1e-3 * dt).detach().clone().requires_grad_()
         # positional arguments for this window
         obs_bounds = (x_init.time_axis[0], x_init.time_axis[-1] + 1e-3 * dt) if is_weak else (t_s, t_e + 1e-3 * dt)
         da_args = [
             m_dyn,
-            observations.restrict_time_domain(obs_bounds[0], obs_bounds[1]),
-            obs_op.restrict_time_domain(obs_bounds[0], obs_bounds[1]),
+            observations.restrict_time_domain(obs_bounds[0], obs_bounds[1]).to(device),
+            obs_op.restrict_time_domain(obs_bounds[0], obs_bounds[1]).to(device),
         ]
         if is_weak:
             first_ind = torch.searchsorted(state_time_axis, x_init.time_axis[0])
@@ -421,6 +428,7 @@ def sliding_window_4dvar(
             optimizer_class=optimizer_class,
             optimizer_pars=optimizer_pars,
             n_steps=n_steps,
+            verbose=verbose,
             check_inputs=False,  # already checked once, don't need to check again for each window
         )
 
@@ -466,10 +474,10 @@ def sliding_window_4dvar(
 
             x_init = x_init.detach().clone()
             x_init.fields.requires_grad_(True)
-            if background_prior is not None:  # shift mean, keep covariance of background prior
+            if background_prior is not None:  # shift mean, scale covariance of background prior
                 mu = x_init.fields[:, :1] if is_weak else x_init.fields
                 mu = mu.detach().clone().reshape(background_prior.mu.shape)  # remove batch dimension
-                background_prior = DiagonalGaussian(mu, background_prior.sigma)
+                background_prior = DiagonalGaussian(mu, first_background_prior.sigma * covariance_factors[i])
 
     return x_eachwin, windows, idx_ranges
 
