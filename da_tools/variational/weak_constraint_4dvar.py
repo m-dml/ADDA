@@ -67,6 +67,7 @@ class WC4DVarLoss(_Loss):
             normalize,
         )
         self.state_time_axis = obs_op.time_axis if state_time_axis is None else state_time_axis
+        assert len(self.state_time_axis) >= 2, f"wc4dvar cannot be used with the state time axis {self.state_time_axis}"
         assert torch.allclose(
             self.state_time_axis.diff(), self.state_time_axis.diff()[0], atol=1e-6, rtol=1e-3
         ), f"Only regular state_time_axis are supported for wc4dvar, but the provided one is {self.state_time_axis}"

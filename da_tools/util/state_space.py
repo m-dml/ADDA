@@ -12,6 +12,7 @@ def rollout(
     x0: State,
     dynamic_inputs: State = None,
     static_inputs: State = None,
+    store_every=None,
 ) -> State:
     """Rollout a time-stepping function over a set of times.
 
@@ -24,6 +25,7 @@ def rollout(
                                     stepping function.
         static_inputs (State): extra inputs (e.g. bathymetry) for each instance of calling the time
                                     stepping function.
+        store_every (int): if specified, indicates at which frequency the states should be stored during the rollout
 
     Returns:
         x (State): states at each output time. First dimension is batch, second is time.
@@ -41,9 +43,12 @@ def rollout(
     for i, dt in enumerate(dt_all):
         di = dynamic_inputs[:, i : i + 1] if dynamic_inputs is not None else None
         x = m_dyn(x, dt, di, static_inputs)
-        x_all.append(x)
+        if store_every is None or (i + 1) % store_every == 0:
+            x_all.append(x)
 
     time_axis = output_times if output_ic else output_times[1:]
+    if store_every is not None:
+        time_axis = time_axis[store_every - 1 :: store_every]
     return State(torch.cat([x.fields for x in x_all], dim=1), time_axis=time_axis)
 
 

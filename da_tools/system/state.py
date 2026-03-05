@@ -7,7 +7,7 @@ import torch
 from da_tools.util.data import isnumber
 from da_tools.util.index import sorted_index_range
 from tensordict import TensorDict
-from torch import full_like, Tensor
+from torch import Tensor
 
 
 class State(ABC):
@@ -75,7 +75,7 @@ class State(ABC):
         return State(new_fields, self.time_axis)
 
     def expand_time(self, time_axis):
-        """Returns a new State with an expanded batch size and time axis."""
+        """Returns a new state with an expanded batch size and time axis."""
         assert self.fields.batch_size[1] == 1, "only a State with a single time step can be expanded in time"
         B, T = self.fields.batch_size[0], time_axis.nelement()
         new_state = self.clone()
@@ -99,6 +99,10 @@ class State(ABC):
         """
         return State(self.fields.clone(), self.time_axis.clone())
 
+    def to(self, *args, **kwargs):
+        """Returns a copy of the State with its tensordict set as specified by the arguments."""
+        return State(self.fields.to(*args, **kwargs), self.time_axis)
+
     def requires_grad_(self, requires_grad=True):
         return State(self.fields.requires_grad_(requires_grad), self.time_axis.requires_grad_(requires_grad))
 
@@ -112,12 +116,12 @@ class State(ABC):
             State: State with filled in values.
         """
         if isinstance(val, float):
-            fields = full_like(self.fields, val)
+            for k in self.fields.keys():
+                self.fields[k][...] = val
         elif isinstance(val, dict):
-            fields = self.fields.clone()
             for k in val:
-                fields[k][...] = val[k]
-        return State(fields, self.time_axis)
+                self.fields[k][...] = val[k]
+        return self
 
     def __getitem__(self, key):
         """Indexing operator for State.
@@ -241,15 +245,20 @@ class State(ABC):
         string_time_axis = indent(f"Time axis: {self.time_axis}", 4 * " ")
         return f"{type(self).__name__}(\n{string_fields}\n{string_time_axis})"
 
+    @property
+    def device(self):
+        """Device of the fields."""
+        return self.fields.device
+
 
 def check_time_axis(time_axis, T):
     """Initialize time_axis if none, otherwise check validity."""
     if time_axis is None:
         return torch.arange(T)
     else:
-        assert (
-            isinstance(time_axis, Tensor) and time_axis.ndim == 1 and time_axis.nelement() == T  # and T > 0
-        ), f"invalid time_axis {time_axis} with T={T}"
+        assert isinstance(time_axis, Tensor), f"{time_axis} is not a tensor"
+        assert time_axis.ndim == 1, "time axis must have one dimension"
+        assert time_axis.nelement() == T, f"time_axis has {time_axis.nelement()} elements, should have T={T}"
         if T == 0:
             warnings.warn("Instantiating an empty State")
         return time_axis

@@ -35,8 +35,7 @@ def dstI2D(x, norm="ortho"):
 
 def inverse_elliptic_dst(f, operator_dst):
     """Inverse elliptic operator (e.g. Laplace, Helmoltz) using float32 discrete sine transform."""
-    # return dstI2D((dstI2D(f.type(torch.float32)) / operator_dst).type(torch.float64))
-    return dstI2D(dstI2D(f.type(torch.float32)) / operator_dst).type(torch.float64)
+    return dstI2D(dstI2D(f.type(torch.float32)) / operator_dst).type(f.dtype)
 
 
 ## discrete spatial differential operators
@@ -175,23 +174,15 @@ class QGM:
         self.p_modes = torch.zeros_like(self.p)
         self.compute_q_over_f0_from_p()
 
-        # precompile torch functions
+        # no use of JIT
         self.zfbc = torch.tensor(self.zfbc, **self.arr_kwargs)  # convert to Tensor for tracing
-        self.grad_perp = torch.jit.trace(grad_perp, (self.p,))
-        self.inverse_elliptic_dst = torch.jit.trace(
-            inverse_elliptic_dst, (self.q_over_f0[..., 1:-1, 1:-1], self.helmoltz_dst)
-        )
-        self.jacobi_h = torch.jit.trace(jacobi_h, (self.q_over_f0, self.p))
-        self.laplacian_h = torch.jit.trace(laplacian_h, (self.p, self.zfbc))
-        self.laplacian_h_boundaries = torch.jit.trace(laplacian_h_boundaries, (self.p, self.zfbc))
-        self.laplacian_h_nobc = torch.jit.trace(laplacian_h_nobc, (self.p,))
-        self.matmul = torch.jit.trace(
-            matmul,
-            (
-                self.Cl2m,
-                self.q_over_f0,
-            ),
-        )
+        self.grad_perp = grad_perp
+        self.inverse_elliptic_dst = inverse_elliptic_dst
+        self.jacobi_h = jacobi_h
+        self.laplacian_h = laplacian_h
+        self.laplacian_h_boundaries = laplacian_h_boundaries
+        self.laplacian_h_nobc = laplacian_h_nobc
+        self.matmul = matmul
 
     def compute_A_matrix(self):
         """Computes and stores the A matrix associated to the current state."""
@@ -246,10 +237,18 @@ class QGM:
 
     def compute_q_over_f0_from_p(self):
         """Computes and stores the value of q_over_f0 using p."""
-        Ap = (self.A @ self.p.reshape(self.p.shape[: len(self.p.shape) - 2] + (-1,))).reshape(self.p.shape)
+        first_nonunit_dim = 0
+        while first_nonunit_dim < len(self.p.shape) and self.p.shape[first_nonunit_dim] == 1:
+            first_nonunit_dim += 1
+        if self.p.shape[first_nonunit_dim] == self.A.shape[-1]:
+            Ap = (self.A @ self.p.reshape(self.p.shape[: len(self.p.shape) - 2] + (-1,))).reshape(self.p.shape)
+        else:
+            A_batch = self.A.unsqueeze(0).expand(self.p.shape[first_nonunit_dim], *self.A.shape)
+            p_batch = self.p.reshape(self.p.shape[first_nonunit_dim], self.p.shape[first_nonunit_dim + 1], -1)
+            Ap = torch.bmm(A_batch, p_batch).reshape(self.p.shape)
         self.q_over_f0 = (
             laplacian_h(self.p, self.zfbc) / (self.f0 * self.dx) ** 2 - Ap + (self.beta / self.f0) * (self.y - self.y0)
-        )
+        ).to(self.p.dtype)
 
     def compute_u(self):
         """Compute velocity on staggered grid."""
@@ -258,14 +257,12 @@ class QGM:
     def advection_rhs(self):
         """Advection diffusion RHS for vorticity, only inside domain."""
         rhs = self.jac_coef * self.jacobi_h(self.q_over_f0, self.p)
-
         p_diff = self.p if self.p_prime is None else self.p - self.p_prime
         delta2_p = self.laplacian_h(p_diff, self.zfbc)
         if self.a_2 != 0.0:
             rhs += self.diff_coef * self.laplacian_h_nobc(delta2_p)
         if self.a_4 != 0.0:
             rhs -= self.hyperdiff_coef * self.laplacian_h_nobc(self.laplacian_h(delta2_p, self.zfbc))
-
         rhs[..., 0:1, :, :] += self.wind_forcing
         rhs[..., -1:, :, :] += self.bottom_friction_coef * self.laplacian_h_nobc(self.p[..., -1:, :, :])
         return rhs
@@ -273,7 +270,6 @@ class QGM:
     def compute_time_derivatives(self, update_PV=True):
         # advect vorticity inside of the domain
         self.dq_over_f0 = F.pad(self.advection_rhs(), (1, 1, 1, 1))
-
         # Solve helmoltz eq for pressure
         rhs_helmoltz = self.matmul(self.Cl2m, self.dq_over_f0)
         dp_modes = F.pad(self.inverse_elliptic_dst(rhs_helmoltz[..., 1:-1, 1:-1], self.helmoltz_dst), (1, 1, 1, 1))
