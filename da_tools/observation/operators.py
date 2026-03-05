@@ -89,6 +89,10 @@ class IidGaussianObsOp(ObservationOperator):
         """
         return IidGaussianObsOp(self.sigma.restrict_time_domain(tmin, tmax))
 
+    def to(self, *args, **kwargs):
+        """Returns a copy of the observation operator with its sigma set as specified by the arguments."""
+        return IidGaussianObsOp(self.sigma.to(*args, **kwargs), self.sample_points, self.time_axis)
+
 
 class MaskedIidGaussianObsOp(ObservationOperator):
     """Masked Identity Gaussian observation operator. This operator assumes that the first 2 inputs of its log-prob
@@ -103,32 +107,14 @@ class MaskedIidGaussianObsOp(ObservationOperator):
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
         self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
 
-        self.full_mask, self.full_sigma = self.mask, self.sigma
-
-        self.all_fields_active = True
-        self.active_fields = []
-        for key in self.mask.fields.keys():
-            if torch.sum(self.mask.fields[key]) > 0:
-                self.active_fields.append(key)
-            else:
-                self.all_fields_active = False
-        if not self.all_fields_active:
-            self.mask = self.mask.restrict_fields(self.active_fields)
-            self.sigma = self.sigma.restrict_fields(self.active_fields)
-
     def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
         """Compute log likelihood probability.
 
         Args:
             x (State): current system state variables
-            y (ObservationSet): set of available observations
+            y (ObservationSet): current observed state
             normalized (bool): whether to normalize log probability
         """
-
-        if not self.all_fields_active:
-            x = x.restrict_fields(self.active_fields)
-            y = y.restrict_fields(self.active_fields)
-
         if isinstance(y, MaskedStateObservationSet):
             yhat = mask_state(x, self.mask)
             sigma = mask_state(self.sigma, self.mask)
@@ -142,19 +128,20 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             raise NotImplementedError
         return logp
 
-    def sample(self, x: State, sample_points: bool = None) -> MaskedStateObservationSet:
+    def sample(self, x: State, sample_points: bool = None, mult_precision=torch.float16) -> MaskedStateObservationSet:
         """Sample observations given a state.
 
         Args:
             x (State): current system state variables
-            sample_points (bool): if true, uses a sparse data structure for the observations
+            sample_points (bool): if true, uses a sparse data structure for the observations.
+            mult_precision: a torch dtype for the precision at which to compute the noise
         """
         sample_points = self.sample_points if sample_points is None else sample_points
         if sample_points:  # return a GriddedPointObservationSet, more compact for sparse observations
             raise NotImplementedError
         else:
-            fields = x.fields + torch.randn_like(x.fields) * self.full_sigma.fields
-            return MaskedStateObservationSet(State(fields, time_axis=x.time_axis), self.full_mask)
+            fields = x.fields + torch.randn_like(x.fields, dtype=mult_precision) * self.sigma.fields.to(mult_precision)
+            return MaskedStateObservationSet(State(fields, time_axis=x.time_axis), self.mask)
 
     def restrict_time_domain(self, tmin: float, tmax: float):
         """Returns a new operator with a restricted time axis.
@@ -225,6 +212,10 @@ class MaskedIidGaussianObsOp(ObservationOperator):
 
         return State(H_fields, time_axis=result_time_axis)
 
+    def to(self, *args, **kwargs):
+        """Returns a copy of the observation operator with its mask and sigma set as specified by the arguments."""
+        return MaskedIidGaussianObsOp(self.mask.to(*args, **kwargs), self.sigma.to(*args, **kwargs), self.sample_points)
+
 
 class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
     """Masked Identity Gaussian observation operator. It is assumed that the first input of the log-prob always has a
@@ -240,12 +231,12 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
         self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
 
-    def log_prob(self, x: State, y: State, normalized: bool = False) -> float:
+    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
         """Compute log likelihood probability.
 
         Args:
             x (State): current system state variables
-            y (State): current observed system state
+            y (ObservationSet): current observed state
             normalized (bool): whether to normalize log probability
         """
         if isinstance(y, MaskedStateObservationSet):
@@ -291,6 +282,12 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
             self.mask.restrict_time_domain(tmin, tmax),
             self.sigma.restrict_time_domain(tmin, tmax),
             sample_points=self.sample_points,
+        )
+
+    def to(self, *args, **kwargs):
+        """Returns a copy of the observation operator with its mask and sigma set as specified by the arguments."""
+        return MaskedIidGaussianTimeInterpolatedObsOp(
+            self.mask.to(*args, **kwargs), self.sigma.to(*args, **kwargs), self.sample_points
         )
 
 
@@ -381,7 +378,8 @@ def random_sparse_noisy_obs(
     obs_noise_sd: Union[State, Tensor, float, int, Dict],
     p_obs: Union[Tensor, float, Dict],
     time_axis=None,
-    **kwargs,
+    constant_obs_count_per_step: bool = True,
+    constant_obs_count: bool = True,
 ) -> Tuple:
     """Generate sparse and noisy observations from system state sequence.
 
@@ -433,7 +431,7 @@ def random_sparse_noisy_obs(
         raise TypeError(f"Invalid type for x: {type(x)}")
     # x and sigma are now both of type State, p_obs is a dict
 
-    mask = mask_like(x, p_obs, **kwargs)
+    mask = mask_like(x, p_obs, constant_obs_count_per_step, constant_obs_count)
 
     obs_op = MaskedIidGaussianObsOp(mask, obs_noise_sd)
 

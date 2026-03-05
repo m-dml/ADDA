@@ -1,3 +1,4 @@
+import warnings
 from typing import Dict, List, Tuple, Union
 
 import torch
@@ -29,8 +30,12 @@ def time_interpolation_of_regular_state(x: State, time_axis: Tensor) -> TensorDi
     dt = x.time_axis.diff()
     assert torch.allclose(dt, dt[0], atol=1e-6, rtol=1e-3), f"input x should be regularly sampled in time. {dt}"
     assert (
-        x.time_axis[0] <= time_axis[0] and x.time_axis[-1] >= time_axis[-1]
+        x.time_axis[0] <= time_axis[0] and x.time_axis[-1] + 1e-3 * dt[0] >= time_axis[-1]
     ), f"window {(x.time_axis[0], x.time_axis[-1])} does not contain window {(time_axis[0], time_axis[-1])}"
+    if x.time_axis[-1] < time_axis[-1]:
+        warnings.warn(
+            "A marginal part of time_axis is outside the bounds of state.time_axis, probably due to rounding errors."
+        )
     x_left_indexes = ((time_axis - time_axis[0]) // dt[0]).to(torch.int)
     x_right_indexes = x_left_indexes + 1
     x_right_weights = (time_axis % dt[0]) / dt[0]
@@ -106,15 +111,21 @@ def generate_mask(
         If p_obs is a boolean tensor than it is directly used as the mask.
         contant_obs_count_per_step: if this is true, enforces that the number of observed variables remains the same
           for each time step. Assumes first axis is time.
-        constant_obs_count: if this is true, the total number of observed variables is calculated detemrinistically.
+        constant_obs_count: if this is true, the total number of observed variables is calculated deterministically.
           It can still vary for each time step. Applied only if constant_obs_per_step is False.
     """
     shape = torch.Size(shape)
     if constant_obs_count_per_step:
+        if shape.numel() > 1e9:
+            warnings.warn(
+                "Attempting to generate a high-dimensional mask, memory issues may occur. "
+                "If so, try setting constant_obs_count_per_step to False for a less memory-hungry computation, "
+                "or reducing the number of time steps."
+            )
         field_dim = shape[1:].numel()
         n_obs_per_step = int(field_dim * p_obs)
         shape_flat = (shape[0], field_dim)
-        sample_indexes = torch.rand(shape_flat).topk(n_obs_per_step, dim=-1).indices
+        sample_indexes = torch.rand(shape_flat, dtype=torch.float16).topk(n_obs_per_step, dim=-1).indices
         mask = torch.zeros(shape_flat, dtype=bool).scatter_(dim=-1, index=sample_indexes, value=True)
         mask = mask.reshape(shape)
     elif constant_obs_count:
@@ -124,7 +135,7 @@ def generate_mask(
         mask[:n_obs] = True
         mask = mask[torch.randperm(field_dim)].reshape(shape)
     else:
-        mask = torch.rand(shape) < p_obs
+        mask = torch.rand(shape, dtype=torch.float16) < p_obs
     return mask
 
 

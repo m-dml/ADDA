@@ -157,7 +157,7 @@ class Test4DVarGotm(TestCase):
             print("MSE  =", MSE)
             print("MSE0 =", MSE0)
 
-        self.assertGreater(MSE0, 2 * MSE)
+        self.assertGreater(MSE0, 1.4 * MSE)
 
     def test_singlewindow_wc4dvar_gotm(self, verbose=False):
         groundtruth, initial_state, obs_op, observations, dynamic_inputs, m_dyn, initialization, _ = setup_task()

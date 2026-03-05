@@ -79,6 +79,7 @@ class MaskedStateObservationSet(ObservationSet):
                     state.fields[key][torch.logical_not(mask.fields[key])] = masked_value
                 else:
                     state.fields[key][torch.logical_not(mask.fields[key])] = 0
+        self.masked_value = masked_value
         self.state, self.mask = state, mask
 
     def restrict_time_domain(self, tmin, tmax):
@@ -99,6 +100,12 @@ class MaskedStateObservationSet(ObservationSet):
             fields(iterable): a subset of the keys corresponding to the state's fields
         """
         return MaskedStateObservationSet(self.state.restrict_fields(fields), self.mask.restrict_fields(fields))
+
+    def to(self, *args, **kwargs):
+        """Returns a copy of the MaskedStateObservationSet with its tensordict set as specified by the arguments."""
+        return MaskedStateObservationSet(
+            self.state.to(*args, **kwargs), self.mask.to(*args, **kwargs), self.masked_value
+        )
 
     @property
     def values(self):

@@ -238,7 +238,7 @@ class TestVariational(TestCase):
             torch.ones(*model_error_shape),
         )
 
-        window_duration = window_duration_steps * (groundtruth.time_axis[1] - groundtruth.time_axis[0])
+        window_duration = window_duration_steps * dt
 
         state_time_axis = torch.arange(0, (nb_steps - 1 + 0.01) * dt, dt, dtype=torch.float64)  # regular time sampling
         interpolated_init_tensor = torch.zeros((1, len(state_time_axis), n_variables))
