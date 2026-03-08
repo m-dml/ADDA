@@ -47,6 +47,31 @@ class ObservationOperator(ABC):
         """
         raise NotImplementedError
 
+    def conditional_mean(self, x: State, first_time_ind: int = 0, last_time_ind: int = -1):
+        """Returns the conditional mean of the observations given a state x. It can also be understood as directly
+        applying the observation operator with no observation noise. If x does not cover the entire range of
+        observations, we assume that it corresponds to a slice of the observation time axis, which must be specified
+        using arguments first_time_ind and last_time_ind. These two arguments might remain unused for observation
+        operator subclasses that have no time axis.
+
+        Args:
+            x (State): current state
+            first_time_ind (int): first time index of the range of observation time axis on which the state is defined.
+            last_time_ind (int): last time index of the range of observation time axis on which the state is defined.
+        """
+        raise NotImplementedError
+
+    def linearize(self, idx_time: int) -> State:
+        """Linearize the observation operator at a specific time index.
+
+        Args:
+            idx_time (int): Time index to linearize at
+
+        Returns:
+            H_t: observation matrix for the specified time index
+        """
+        raise NotImplementedError
+
 
 class IidGaussianObsOp(ObservationOperator):
     """Unmasked Identity Gaussian observation operator."""
@@ -88,6 +113,45 @@ class IidGaussianObsOp(ObservationOperator):
             tmax (float): end of new time domain
         """
         return IidGaussianObsOp(self.sigma.restrict_time_domain(tmin, tmax))
+
+    def conditional_mean(self, x: State, first_time_ind: int = 0, last_time_ind: int = -1):
+        """Returns the conditional mean of the observations given a state x. It can also be understood as directly
+        applying the observation operator with no observation noise. If x does not cover the entire range of
+        observations, we assume that it corresponds to a slice of the observation time axis, which must be specified
+        using arguments first_time_ind and last_time_ind.
+
+        Args:
+            x (State): current state
+            first_time_ind (int): first time index of the range of observation time axis on which the state is defined.
+            last_time_ind (int): last time index of the range of observation time axis on which the state is defined.
+        """
+        yhat = TensorDict(batch_size=())  # no batch dimensions
+        for key, v in x.fields.items():
+            yhat[key] = v[:, first_time_ind:last_time_ind]
+        return yhat
+
+    def linearize(self, idx_time: int) -> State:
+        """Linearize the observation operator at a specific time index.
+
+        Args:
+            idx_time (int): Time index to linearize at
+
+        Returns:
+            H_t: observation matrix for the specified time index
+        """
+
+        assert self.mask.n_fields() == 1, "Only states with one field are currently supported for the linearization."
+        key = list(self.mask.fields.keys())[0]
+
+        n_variables = self.sigma.fields[key].shape[2]
+
+        # For this particular observation operator, H_t does not depend on the time index.
+        idx_range = torch.arange(n_variables)
+        H_t = torch.sparse_coo_tensor(
+            torch.stack((idx_range, idx_range)), torch.ones(n_variables), (n_variables, n_variables), is_coalesced=True
+        )
+
+        return H_t
 
     def to(self, *args, **kwargs):
         """Returns a copy of the observation operator with its sigma set as specified by the arguments."""
@@ -156,6 +220,20 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             sample_points=self.sample_points,
         )
 
+    def conditional_mean(self, x: State, first_time_ind: int = 0, last_time_ind: int = -1):
+        """Returns the conditional mean of the observations given a state x. It can also be understood as directly
+        applying the observation operator with no observation noise. If x does not cover the entire range of
+        observations, we assume that it corresponds to a slice of the observation time axis, which must be specified
+        using arguments first_time_ind and last_time_ind.
+
+        Args:
+            x (State): current state
+            first_time_ind (int): first time index of the range of mask time axis on which the state is defined.
+            last_time_ind (int): last time index of the range of mask time axis on which the state is defined.
+        """
+        yhat = mask_state(x, self.mask[:, first_time_ind:last_time_ind])
+        return yhat
+
     def linearize(self, idx_time: int) -> State:
         """Linearize the observation operator at a specific time index.
 
@@ -163,12 +241,16 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             idx_time (int): Time index to linearize at
 
         Returns:
-            State: State object containing H matrix for the specified time step
+            H_t: observation matrix for the specified time index
         """
-        n_variables = self.mask.fields["x"].shape[2]
+
+        assert self.mask.n_fields() == 1, "Only states with one field are currently supported for the linearization."
+        key = list(self.mask.fields.keys())[0]
+
+        n_variables = self.mask.fields[key].shape[2]
 
         # Ensure index is within bounds
-        max_time_idx = self.mask.fields["x"].shape[1] - 1
+        max_time_idx = self.mask.fields[key].shape[1] - 1
         if idx_time > max_time_idx:
             print(f"Warning: Time index {idx_time} out of bounds, using last available index {max_time_idx}")
             idx_time = max_time_idx
@@ -176,41 +258,34 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             print(f"Warning: Time index {idx_time} is negative, using index 0")
             idx_time = 0
 
-        # Extract mask for the specified time step
+        # Extract mask for the specified time index
         try:
-            mask_t = self.mask.fields["x"][0, idx_time, :]  # Shape: (n_variables,)
+            mask_t = self.mask.fields[key][0, idx_time, :]  # Shape: (n_variables,)
             mask_t = mask_t.squeeze()
         except IndexError as e:
             print(f"Error accessing mask at index {idx_time}: {e}")
             print(f"Mask shape: {self.mask.fields['x'].shape}")
             print(f"Available time indices: 0 to {self.mask.fields['x'].shape[1]-1}")
             # Fallback to first time step
-            mask_t = self.mask.fields["x"][0, 0, :].squeeze()
+            mask_t = self.mask.fields[key][0, 0, :].squeeze()
             idx_time = 0
 
+        # Get indices of observed variables
+        observed_indices = torch.where(mask_t)[0]  # Get indices of True values
         # Count number of observations at this time step
-        n_obs_t = mask_t.sum().item()
+        n_obs_t = len(observed_indices)
 
-        # Create H matrix
-        if n_obs_t > 0:
-            # Get indices of observed variables
-            observed_indices = torch.where(mask_t)[0]  # Get indices of True values
-            H_t = torch.zeros(n_obs_t, n_variables, dtype=torch.float32)
-            H_t[torch.arange(n_obs_t), observed_indices] = 1.0
-        else:
-            # No observations - create empty matrix
+        if n_obs_t == 0:
             H_t = torch.zeros(0, n_variables, dtype=torch.float32)
+        else:
+            H_t = torch.sparse_coo_tensor(
+                torch.stack((torch.arange(n_obs_t), observed_indices)),
+                torch.ones(n_obs_t),
+                (n_obs_t, n_variables),
+                is_coalesced=True,
+            )
 
-        H_tensor = H_t.unsqueeze(0).unsqueeze(0)
-
-        H_fields = TensorDict(x=H_tensor, batch_size=(1, 1))
-
-        # Create time axis for the result using the specified time index
-        result_time_axis = None
-        if self.time_axis is not None and idx_time < len(self.time_axis):
-            result_time_axis = self.time_axis[idx_time : idx_time + 1]  # Single time point
-
-        return State(H_fields, time_axis=result_time_axis)
+        return H_t
 
     def to(self, *args, **kwargs):
         """Returns a copy of the observation operator with its mask and sigma set as specified by the arguments."""
@@ -219,8 +294,8 @@ class MaskedIidGaussianObsOp(ObservationOperator):
 
 class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
     """Masked Identity Gaussian observation operator. It is assumed that the first input of the log-prob always has a
-    regular time axis. The log-prob is computed by linearly interpolating the state variable to the observation time
-    axis.
+    regular time axis. The log-prob and conditional mean are computed by linearly interpolating the state variable to
+    the observation time axis.
 
     Args:
         mask (State): mask fields per each variable
@@ -235,8 +310,7 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
         """Compute log likelihood probability.
 
         Args:
-            x (State): current system state variables
-            y (ObservationSet): current observed state
+            y (ObservationSet): set of available observations
             normalized (bool): whether to normalize log probability
         """
         if isinstance(y, MaskedStateObservationSet):
@@ -283,6 +357,21 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
             self.sigma.restrict_time_domain(tmin, tmax),
             sample_points=self.sample_points,
         )
+
+    def conditional_mean(self, x: State, first_time_ind: int = 0, last_time_ind: int = -1):
+        """Returns the conditional mean of the observations given a state x.
+
+        It can also be understood as directly
+        applying the observation operator with no observation noise.
+        Here, it is assumed that x covers the desired range of the observation time axis.
+        Args:
+            x (State): current state
+            first_time_ind (int): first time index of the range of mask time axis on which the state is defined.
+            last_time_ind (int): last time index of the range of mask time axis on which the state is defined.
+        """
+        x_interpolated = time_interpolation_of_regular_state(x, self.mask.time_axis[first_time_ind:last_time_ind])
+        yhat = mask_state(x_interpolated, self.mask[:, first_time_ind:last_time_ind])
+        return yhat
 
     def to(self, *args, **kwargs):
         """Returns a copy of the observation operator with its mask and sigma set as specified by the arguments."""
