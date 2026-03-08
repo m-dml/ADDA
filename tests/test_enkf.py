@@ -126,13 +126,14 @@ class TestEnKF:
         observations, obs_op = mock_observations
         # Test linearization at different time indices
         for t in range(basic_setup["n_time_steps"]):
-            H_state = obs_op.linearize(idx_time=t)
-            H_t = H_state.fields["x"][0, 0, :, :]
+            H_t = obs_op.linearize(idx_time=t)
 
             # Check dimensions
             n_obs = observations.mask.fields["x"][0, t, :].sum().item()
             assert H_t.shape[0] == n_obs  # Number of observations
             assert H_t.shape[1] == basic_setup["n_variables"]  # Number of variables
+
+            H_t = H_t.to_dense()
 
             # Check that H_t is a valid observation matrix (0s and 1s)
             assert torch.all((H_t == 0) | (H_t == 1))
@@ -174,8 +175,7 @@ class TestEnKF:
         enkf_obj.initialize_ensemble(x_init)
 
         # Get H matrix for first time step
-        H_state = obs_op.linearize(idx_time=0)
-        H_t = H_state.fields["x"][0, 0, :, :]
+        H_t = obs_op.linearize(idx_time=0)
 
         if H_t.shape[0] > 0:  # Only test if there are observations
             # Create R matrix
@@ -186,7 +186,9 @@ class TestEnKF:
             pre_analysis = enkf_obj.ensemble.fields["x"][:, -1, :].clone()
 
             # Perform analysis step
-            enkf_obj.analysis_step(H_t, observations, R_t, 0)
+            mask_t0 = observations.mask.fields["x"][0, 0, :]
+            observations_t0 = observations.state.fields["x"][0, 0, mask_t0]
+            enkf_obj.analysis_step(H_t, observations_t0, obs_op, R_t, 0)
 
             # Check that ensemble has been updated
             post_analysis = enkf_obj.ensemble.fields["x"][:, -1, :]

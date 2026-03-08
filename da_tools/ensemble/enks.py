@@ -2,6 +2,7 @@ from typing import Callable
 
 import torch
 from da_tools.observation.data import ObservationSet
+from da_tools.observation.operators import ObservationOperator
 from da_tools.system.state import State
 from tensordict import TensorDict
 
@@ -9,7 +10,7 @@ from tensordict import TensorDict
 class EnKS:
     """Ensemble Kalman Smoother implementation for data assimilation."""
 
-    def __init__(self, n_members, n_variables, lag, initial_ensemble_std=1.0, inflation=1.0):
+    def __init__(self, n_members, n_variables, lag, initial_ensemble_std=1.0, inflation=1.0, linearize=True):
         """Initialize the EnKS.
 
         Args:
@@ -18,12 +19,14 @@ class EnKS:
             lag (int): Number of time steps on which to perform the analysis
             initial_ensemble_std (float): Standard deviation for ensemble perturbations
             inflation (float): Inflation factor to apply  on the ensemble after each analysis step
+            linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
         """
         self.n_members = n_members
         self.n_variables = n_variables
         self.lag = lag
         self.initial_ensemble_std = initial_ensemble_std
         self.inflation = inflation
+        self.linearize = linearize
         self.ensemble = None
 
     def initialize_ensemble(self, initial_state: State) -> State:
@@ -39,7 +42,9 @@ class EnKS:
         assert isinstance(initial_state, (State)), "initial_state must be a State"
         assert initial_state.n_fields() == 1, "Only states with one field are currently supported for EnKF/EnKS."
         self.key = list(initial_state.fields.keys())[0]
+        self.field_shape = initial_state.fields[self.key].shape[2:]
         initial_tensor = initial_state.fields[self.key].squeeze(0)  # Remove batch dimension if present
+        initial_tensor = initial_tensor.flatten(1)  # flatten field dimensions
         time_axis = initial_state.time_axis
 
         # Generate all noise perturbations at once using vectorized operations
@@ -88,6 +93,19 @@ class EnKS:
             K = B @ H.T @ torch.linalg.inv(M)
         return K
 
+    def compute_kalman_gain_no_linearization(self, x, HXt, R, yhat_ensemble_members):
+        assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
+        n_members, lag, n_variables = x.shape
+        xp_lag = x - x.mean(axis=0).reshape(lag, n_variables)  # (n_members, lag, n_variables)
+        xp_lag = xp_lag.flatten(1, 2)  # (n_members, lag*n_variables)
+
+        HBHt = HXt.T @ HXt / (n_members - 1)  # (n_obs, n_obs)
+        M = HBHt + R  # (n_obs, n_obs)
+
+        BHt = xp_lag.T @ yhat_ensemble_members / (n_members - 1)  # (lag*n_variables, n_obs)
+        K = torch.linalg.solve(M.T, BHt.T).T
+        return K
+
     def forecast_step(self, m_dyn, dt, dynamics_inputs=None, static_inputs=None):
         """Forecast all ensemble members one time step forward using m_dyn.
 
@@ -117,10 +135,7 @@ class EnKS:
             forecasted_ensemble = forecasted_state.fields[self.key][:, -1, :]
             new_time = forecasted_state.time_axis
         except Exception as e:
-            print(f"Warning: m_dyn failed: {e}")
-            # Fallback: use current state (no forecast)
-            forecasted_ensemble = current_ensemble
-            new_time = last_time + dt
+            raise RuntimeError(f"m_dyn failed: {e}")
 
         # Update time axis
         new_time_axis = torch.cat([self.ensemble.time_axis, new_time])
@@ -139,32 +154,21 @@ class EnKS:
 
         self.ensemble = State(ensemble_fields, time_axis=new_time_axis)
 
-        return forecasted_ensemble  # Return: (n_members, n_variables)
+        return forecasted_ensemble  # Shape: (n_members, n_variables)
 
-    def analysis_step(self, H, observations, R, time_step_idx):
+    def analysis_step(self, H, obs_data, obs_op, R, time_step_idx):
         """Perform the analysis (update) step using observations.
 
         Args:
             H (torch.Tensor): Observation matrix, shape (n_obs, n_variables)
-            observations (MaskedStateObservationSet): Observation object with state and mask
+            obs_data (Tensor): Available observations at the current time step
+            obs_op (ObservationOperator): Observation operator used to map between system states and observations
             R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs)
             time_step_idx (int): Current time step index
         """
         n_obs = H.shape[0]
-        if n_obs == 0:  # No observations available
-            return self.ensemble.fields[self.key].squeeze(1)  # Return (n_members, n_variables)
-
-        # Extract observations from MaskedStateObservationSet
-        # Get the mask for this time step
-        mask_t = observations.mask.fields[self.key][0, time_step_idx, :]  # shape: (n_variables,)
-
-        # Extract observed values where mask is True
-        obs_data = observations.state.fields[self.key][0, time_step_idx, mask_t]  # shape: (n_obs,)
-
-        # Convert ensemble State object to matrix form
-        self.ensemble.fields[self.key]
-
-        X = self.ensemble.fields[self.key][:, -1, :]  # Shape: (n_members,, n_variables)
+        assert n_obs > 0, "attempting to perform an analysis with no observations, which is not possible"
+        assert isinstance(obs_data, torch.Tensor), "obs_data argument must be a Tensor"
 
         # Compute Kalman gain using the provided function
         next_lag = min(self.lag, self.ensemble.fields[self.key].shape[1])  # shorter lag for first few time steps
@@ -184,8 +188,73 @@ class EnKS:
         # Compute innovations for all ensemble members at once
         # H @ X.T gives observation predictions for all members: (n_obs, n_members)
         # We need (n_members, n_obs), so we use X @ H.T
-        H_X = X @ H.T  # Shape: (n_members, n_obs)
-        innovations = y_pert_matrix - H_X  # Shape: (n_members, n_obs)
+        yhat_ensemble_members = obs_op.conditional_mean(self.ensemble[:, -1:], time_step_idx, time_step_idx + 1)
+        yhat_ensemble_members = yhat_ensemble_members[self.key].reshape(
+            (self.n_members, n_obs)
+        )  # Shape: (n_members, n_obs)
+        innovations = y_pert_matrix - yhat_ensemble_members
+        # Update all ensemble members at once
+        updates = innovations @ K.T  # Shape: (n_members, current_lag*n_variables)
+        updated_ensemble = X_lag + updates.reshape_as(X_lag)  # Shape: (n_members, current_lag, n_variables)
+        if self.inflation != 1.0:  # inflate the covariance of the last state
+            updated_mean = torch.mean(updated_ensemble[:, -1], axis=0, keepdim=True)
+            updated_anomalies = updated_ensemble[:, -1] - updated_mean
+            updated_ensemble[:, -1] = updated_mean + self.inflation * updated_anomalies
+
+        # Update the last time step of the ensemble with updated_ensemble
+        self.ensemble.fields[self.key][:, -self.lag :, :] = updated_ensemble
+
+        # Return updated ensemble as tensor for compatibility
+        return updated_ensemble  # Shape: (n_members, current_lag, n_variables)
+
+    def analysis_step_no_linearization(self, obs_data, obs_op, R, time_step_idx):
+        """Perform the analysis (update) step using observations, without a linearized observation operator H.
+
+        Args:
+            obs_data (Tensor): Available observations at the current time step
+            obs_op (ObservationOperator): Observation operator used to map between system states and observations
+            R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs)
+            time_step_idx (int): Current time step index
+            n_obs (int): The number of observations.
+                It can be computed from the observations argument, but we only compute it if it is not provided.
+        """
+
+        n_obs = obs_data.shape[0]
+        assert n_obs > 0, "attempting to perform an analysis with no observations, which is not possible"
+        assert isinstance(obs_data, torch.Tensor), "obs_data argument must be a Tensor"
+
+        # Convert ensemble State object to matrix form
+        X = self.ensemble[:, -1:]  # Last state in the ensemble
+
+        # Compute Kalman gain using the provided function
+        next_lag = min(self.lag, self.ensemble.fields[self.key].shape[1])  # shorter lag for first few time steps
+        X_lag = self.ensemble.fields[self.key][:, -next_lag:, :]  # Shape: (n_members, current_lag, n_variables)
+        ensemble_mean = X.mean_on_batch_axis()
+        yhat_ensemble_mean = obs_op.conditional_mean(ensemble_mean, time_step_idx, time_step_idx + 1)
+        yhat_ensemble_mean = yhat_ensemble_mean[self.key].reshape((1, n_obs))  # Shape: (1, n_obs)
+        yhat_ensemble_members = obs_op.conditional_mean(X, time_step_idx, time_step_idx + 1)
+        yhat_ensemble_members = yhat_ensemble_members[self.key].reshape(
+            (self.n_members, n_obs)
+        )  # Shape: (n_members, n_obs)
+        H_X = yhat_ensemble_members - yhat_ensemble_mean  # Shape: (n_members, n_obs)
+
+        K = self.compute_kalman_gain_no_linearization(
+            X_lag, H_X, R, yhat_ensemble_members
+        )  # Shape: (current_lag*n_variables, n_obs)
+
+        # Generate perturbed observations for all ensemble members at once
+        # Create standard normal noise and scale it
+        obs_std = torch.sqrt(torch.diag(R))  # Shape: (n_obs,)
+        # Generate standard normal noise: (n_members, n_obs)
+        standard_noise = torch.randn(self.n_members, len(obs_data))
+        # Scale by observation standard deviations
+        obs_noise_matrix = standard_noise * obs_std.unsqueeze(0)  # Broadcasting: (n_members, n_obs)
+
+        # Broadcast observations and add noise for all ensemble members
+        y_pert_matrix = obs_data.unsqueeze(0) + obs_noise_matrix  # Shape: (n_members, n_obs)
+
+        # Compute innovations for all ensemble members at once
+        innovations = y_pert_matrix - yhat_ensemble_members  # Shape: (n_members, n_obs)
         # Update all ensemble members at once
         updates = innovations @ K.T  # Shape: (n_members, current_lag*n_variables)
         updated_ensemble = X_lag + updates.reshape_as(X_lag)  # Shape: (n_members, current_lag, n_variables)
@@ -215,7 +284,7 @@ class EnKS:
         Args:
             m_dyn (Callable): Model dynamics function
             observations (ObservationSet): Set of observations to be assimilated
-            obs_op (ObservationSet): Observation operator used to map between system states and observations
+            obs_op (ObservationOperator): Observation operator used to map between system states and observations
             x_init (State): Initial state for the ensemble mean
             dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
             static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
@@ -224,7 +293,7 @@ class EnKS:
         Returns:
             - ensemble_state (State): Full ensemble State object with history (Default option)
         """
-        # Initialize ensemble
+        # Initialize ensemble. This flattens all field dimensions.
         if x_init is None:
             raise ValueError("x_init must be provided to initialize the ensemble")
 
@@ -238,31 +307,33 @@ class EnKS:
                 f"Cannot determine time step for assimilation."
             )
 
-        for t_idx in range(len(obs_op.time_axis)):
-            # Forecast step using m_dyn (except for first iteration)
-            if t_idx > 0:
-                dt = (
-                    obs_op.time_axis[t_idx + 1] - obs_op.time_axis[t_idx]
-                    if t_idx < len(obs_op.time_axis) - 1
-                    else obs_op.time_axis[t_idx] - obs_op.time_axis[t_idx - 1]
-                )
-                self.forecast_step(m_dyn, dt, dynamics_inputs, static_inputs)
+        for t_idx in range(len(obs_op.time_axis) - 1):
+            dt = obs_op.time_axis[t_idx + 1] - obs_op.time_axis[t_idx]
+            self.forecast_step(m_dyn, dt, dynamics_inputs, static_inputs)
 
-            # Linearize observation operator at current time step to get H matrix
-            H_state = obs_op.linearize(idx_time=t_idx)
-            H_t = H_state.fields[self.key][0, 0, :, :]  # Extract H matrix for time t. Shape: (n_obs, n_variables)
-
-            # Create observation error covariance matrix R_t
-            if H_t.shape[0] > 0:  # Only if there are observations
+            if hasattr(obs_op, "mask"):
                 # Get the mask for this time step to identify observed variables
                 mask_t = observations.mask.fields[self.key][0, t_idx, :]  # Shape: (n_variables,)
+                # Extract observed values where mask is True
+                observations_t = observations.state.fields[self.key][0, t_idx, mask_t]  # Shape: (n_obs,)
                 # Extract sigma values only at observed locations
                 sigma_obs = obs_op.sigma.fields[self.key][0, t_idx, mask_t]  # Shape: (n_obs,)
+            else:
+                observations_t = observations.state.fields[self.key][0, t_idx]
+                sigma_obs = obs_op.sigma.fields[self.key][0, t_idx]
+
+            if observations_t.shape[0] > 0:
                 # Create diagonal R matrix with variances (sigma^2) at observed locations only
                 R_t = torch.diag(sigma_obs**2)  # Shape: (n_obs, n_obs)
-                self.analysis_step(H_t, observations, R_t, t_idx)
+                if self.linearize:
+                    assert hasattr(obs_op, "linearize"), "The observation operator must have a 'linearize' method."
+                    # Linearize observation operator at current time step to get H matrix
+                    H_t = obs_op.linearize(idx_time=t_idx)
+                    self.analysis_step(H_t, observations_t, obs_op, R_t, t_idx)
+                else:
+                    self.analysis_step_no_linearization(observations_t, obs_op, R_t, t_idx)
             else:
-                print("  No observations available, skipping analysis step")
+                print("No observations available, skipping analysis step")
 
         # Final summary
         final_ensemble = self.ensemble.fields[self.key][:, -1, :].squeeze(1)  # Shape: (n_members, n_variables)
@@ -276,6 +347,11 @@ class EnKS:
             print(f"  Final spread: {final_spread:.4f}")
             print(f"  Final mean range: [{final_mean.min():.4f}, {final_mean.max():.4f}]")
 
+        # un-flatten the final ensemble with the orignial field shape
+        ensemble_shape = self.ensemble.fields[self.key].shape
+        self.ensemble.fields[self.key] = self.ensemble.fields[self.key].reshape(
+            ensemble_shape[0], ensemble_shape[1], *self.field_shape
+        )
         return self.ensemble
 
     def get_ensemble_statistics(self):
@@ -305,7 +381,7 @@ class EnKS:
 def enks(
     m_dyn: Callable,
     observations: ObservationSet,
-    obs_op: ObservationSet,
+    obs_op: ObservationOperator,
     x_init: State = None,
     dynamics_inputs: State = None,
     static_inputs: State = None,
@@ -313,6 +389,7 @@ def enks(
     n_members: int = 20,
     initial_ensemble_std: float = 1.0,
     inflation: float = 1.0,
+    linearize: bool = True,
     verbose: bool = False,
 ) -> tuple:
     """Perform ensemble Kalman smoother data assimilation using EnKS.assimilate() method.
@@ -323,7 +400,7 @@ def enks(
     Args:
         m_dyn (Callable): Model dynamics function
         observations (ObservationSet): Set of observations to be assimilated
-        obs_op (ObservationSet): Observation operator used to map between system states and observations
+        obs_op (ObservationOperator): Observation operator used to map between system states and observations
         x_init (State): Initial state for the ensemble mean
         dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
         static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
@@ -331,11 +408,15 @@ def enks(
         n_members (int): Number of ensemble members
         initial_ensemble_std (float): Standard deviation for ensemble perturbations
         inflation (float): Inflation factor to apply  on the ensemble after each analysis step
+        linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
         verbose (bool): If True, print detailed progress and diagnostic information
 
     Returns:
             - ensemble_state (State): Full ensemble State object with history (Default option)
     """
+
+    assert hasattr(obs_op, "time_axis"), "The obs_op argument must have a time_axis attribute for EnKF/EnKS"
+
     # Simply call the assimilate method of the EnKS object
     key = list(x_init.fields.keys())[0]
     enks_obj = EnKS(
@@ -344,6 +425,7 @@ def enks(
         lag=lag,
         initial_ensemble_std=initial_ensemble_std,
         inflation=inflation,
+        linearize=linearize,
     )
     return enks_obj.assimilate(
         m_dyn=m_dyn,

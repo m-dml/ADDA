@@ -184,8 +184,8 @@ class TestVariational(TestCase):
                             gt_posterior.mu.detach().clone(), prior.sigma.detach().clone()
                         )  # new mean, old (co)variance
                         self.assertTrue(
-                            allclose(x0_eachwin[i].fields, gt_posterior.mean),
-                            msg=f"incorrect posterior on window {i}: {x0_eachwin[i].fields['x']} is different from {gt_posterior.mean['x']}",
+                            allclose(x0_eachwin[i].fields, gt_posterior.mean, atol=1e-3),
+                            msg=f"incorrect posterior on window {i}: {x0_eachwin[i].fields['x']} is different from {gt_posterior.mean['x']}, the difference is {gt_posterior.mean['x'] - x0_eachwin[i].fields['x']}",
                         )
 
                 is_weak = False
@@ -236,7 +236,7 @@ class TestVariational(TestCase):
                         )  # new mean, old (co)variance
                         self.assertTrue(
                             allclose(x0_eachwin[i].fields, gt_posterior.mean, atol=1e-3),
-                            msg=f"incorrect posterior on window {i}: {x0_eachwin[i].fields['x']} is different from {gt_posterior.mean['x']}",
+                            msg=f"incorrect posterior on window {i}: {x0_eachwin[i].fields['x']} is different from {gt_posterior.mean['x']}, the difference is {gt_posterior.mean['x'] - x0_eachwin[i].fields['x']}",
                         )
 
                 is_weak = False

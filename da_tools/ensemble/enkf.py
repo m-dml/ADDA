@@ -2,6 +2,7 @@ from typing import Callable
 
 from da_tools.ensemble.enks import EnKS
 from da_tools.observation.data import ObservationSet
+from da_tools.observation.operators import ObservationOperator
 from da_tools.system.state import State
 
 
@@ -11,7 +12,7 @@ class EnKF(EnKS):
     We consider an EnKF to be nothing more than an EnKS with time lag 1.
     """
 
-    def __init__(self, n_members, n_variables, initial_ensemble_std=1.0, inflation=1.0):
+    def __init__(self, n_members, n_variables, initial_ensemble_std=1.0, inflation=1.0, linearize=True):
         """Initialize the EnKF.
 
         Args:
@@ -19,6 +20,7 @@ class EnKF(EnKS):
             n_variables (int): Number of state variables
             initial_ensemble_std (float): Standard deviation for ensemble perturbations
             inflation (float): Inflation factor to apply to the ensemble after each analysis step
+            linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
         """
         lag = 1  # we see an EnKF as an EnKS with lag 1
         super().__init__(
@@ -27,19 +29,21 @@ class EnKF(EnKS):
             lag=lag,
             initial_ensemble_std=initial_ensemble_std,
             inflation=inflation,
+            linearize=linearize,
         )
 
 
 def enkf(
     m_dyn: Callable,
     observations: ObservationSet,
-    obs_op: ObservationSet,
+    obs_op: ObservationOperator,
     x_init: State = None,
     dynamics_inputs: State = None,
     static_inputs: State = None,
     n_members: int = 20,
     initial_ensemble_std: float = 1.0,
     inflation: float = 1.0,
+    linearize: bool = True,
     verbose: bool = False,
 ) -> tuple:
     """Perform ensemble Kalman filter data assimilation using EnKF.assimilate() method.
@@ -50,13 +54,14 @@ def enkf(
     Args:
         m_dyn (Callable): Model dynamics function
         observations (ObservationSet): Set of observations to be assimilated
-        obs_op (ObservationSet): Observation operator used to map between system states and observations
+        obs_op (ObservationOperator): Observation operator used to map between system states and observations
         x_init (State): Initial state for the ensemble mean
         dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
         static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
         n_members (int): Number of ensemble members
         initial_ensemble_std (float): Standard deviation for ensemble perturbations
         inflation (float): Inflation factor to apply  on the ensemble after each analysis step
+        linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
         verbose (bool): If True, print detailed progress and diagnostic information
 
     Returns:
@@ -71,6 +76,7 @@ def enkf(
         n_variables=x_init.fields[key].shape[-1],
         initial_ensemble_std=initial_ensemble_std,
         inflation=inflation,
+        linearize=linearize,
     )
     return enkf_obj.assimilate(
         m_dyn=m_dyn,
