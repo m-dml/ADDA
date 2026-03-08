@@ -131,13 +131,14 @@ class TestEnKS:
         observations, obs_op = mock_observations
         # Test linearization at different time indices
         for t in range(basic_setup["n_time_steps"]):
-            H_state = obs_op.linearize(idx_time=t)
-            H_t = H_state.fields["x"][0, 0, :, :]
+            H_t = obs_op.linearize(idx_time=t)
 
             # Check dimensions
             n_obs = observations.mask.fields["x"][0, t, :].sum().item()
             assert H_t.shape[0] == n_obs  # Number of observations
             assert H_t.shape[1] == basic_setup["n_variables"]  # Number of variables
+
+            H_t = H_t.to_dense()
 
             # Check that H_t is a valid observation matrix (0s and 1s)
             assert torch.all((H_t == 0) | (H_t == 1))
@@ -179,8 +180,7 @@ class TestEnKS:
         enks_obj.initialize_ensemble(x_init)
 
         # Get H matrix for first time step
-        H_state = obs_op.linearize(idx_time=0)
-        H_t = H_state.fields["x"][0, 0, :, :]
+        H_t = obs_op.linearize(idx_time=0)
 
         if H_t.shape[0] > 0:  # Only test if there are observations
             # Create R matrix
@@ -191,7 +191,9 @@ class TestEnKS:
             pre_analysis = enks_obj.ensemble.fields["x"][:, -1, :].clone()
 
             # Perform analysis step
-            enks_obj.analysis_step(H_t, observations, R_t, 0)
+            mask_t0 = observations.mask.fields["x"][0, 0, :]
+            observations_t0 = observations.state.fields["x"][0, 0, mask_t0]
+            enks_obj.analysis_step(H_t, observations_t0, obs_op, R_t, 0)
 
             # Check that ensemble has been updated
             post_analysis = enks_obj.ensemble.fields["x"][:, -1, :]
@@ -228,19 +230,21 @@ class TestEnKS:
 
         n_steps = 3
 
-        # Test standalone function
-        enks_result = enks(
-            m_dyn=linear_dynamics,
-            observations=observations,
-            obs_op=obs_op,
-            x_init=x_init,
-            n_members=n_members,
-            initial_ensemble_std=initial_ensemble_std,
-            verbose=False,
-        )
+        for linearize in [False, True]:
+            # Test standalone function
+            enks_result = enks(
+                m_dyn=linear_dynamics,
+                observations=observations,
+                obs_op=obs_op,
+                x_init=x_init,
+                n_members=n_members,
+                initial_ensemble_std=initial_ensemble_std,
+                linearize=linearize,
+                verbose=False,
+            )
 
-        # Check results
-        assert enks_result.fields["x"].shape == (n_members, n_steps, setup["n_variables"])
+            # Check results
+            assert enks_result.fields["x"].shape == (n_members, n_steps, setup["n_variables"])
 
     def test_get_ensemble_statistics(self, basic_setup):
         """Test ensemble statistics computation."""
@@ -392,45 +396,47 @@ class TestEnKSIntegration:
 
             return State(new_fields, time_axis=new_time)
 
-        # Run assimilation using observations from mock_observations_integration
-        enks_result = enks(
-            m_dyn=nonlinear_dynamics,
-            observations=observations,  # From fixture
-            obs_op=obs_op,  # From fixture
-            x_init=x_init,
-            n_members=n_members,
-            lag=lag,
-            initial_ensemble_std=initial_ensemble_std,
-            verbose=False,
-        )
+        for linearize in [True, False]:
+            # Run assimilation using observations from mock_observations_integration
+            enks_result = enks(
+                m_dyn=nonlinear_dynamics,
+                observations=observations,  # From fixture
+                obs_op=obs_op,  # From fixture
+                x_init=x_init,
+                n_members=n_members,
+                lag=lag,
+                initial_ensemble_std=initial_ensemble_std,
+                linearize=linearize,
+                verbose=False,
+            )
 
-        # Basic checks
-        assert len(enks_result.fields["x"].shape) == 3
-        assert len(enks_result.fields["x"].mean(dim=0)) == n_steps
+            # Basic checks
+            assert len(enks_result.fields["x"].shape) == 3
+            assert len(enks_result.fields["x"].mean(dim=0)) == n_steps
 
-        # Check that system evolved
-        initial_mean = enks_result.fields["x"][0].mean(dim=0)
-        final_mean = enks_result.fields["x"][-1].mean(dim=0)
-        assert not torch.allclose(initial_mean, final_mean, atol=1e-3)
+            # Check that system evolved
+            initial_mean = enks_result.fields["x"][0].mean(dim=0)
+            final_mean = enks_result.fields["x"][-1].mean(dim=0)
+            assert not torch.allclose(initial_mean, final_mean, atol=1e-3)
 
-        # Check ensemble spread is reasonable
-        final_spread = enks_result.fields["x"][-1].std(dim=0).mean()
-        assert 0.001 < final_spread < 10.0  # Reasonable spread bounds
+            # Check ensemble spread is reasonable
+            final_spread = enks_result.fields["x"][-1].std(dim=0).mean()
+            assert 0.001 < final_spread < 10.0  # Reasonable spread bounds
 
-        # Additional checks specific to realistic observations
-        print(f"Number of observations used: {observations.mask.fields['x'].sum().item()}")
-        print(
-            f"Observation coverage: {(observations.mask.fields['x'].sum() / observations.mask.fields['x'].numel() * 100):.1f}%"
-        )
-        print(f"Final ensemble spread: {final_spread:.4f}")
+            # Additional checks specific to realistic observations
+            print(f"Number of observations used: {observations.mask.fields['x'].sum().item()}")
+            print(
+                f"Observation coverage: {(observations.mask.fields['x'].sum() / observations.mask.fields['x'].numel() * 100):.1f}%"
+            )
+            print(f"Final ensemble spread: {final_spread:.4f}")
 
-        # Verify observations were actually used
-        mask_sum = observations.mask.fields["x"].sum()
-        assert mask_sum > 0, "Should have some observations to assimilate"
+            # Verify observations were actually used
+            mask_sum = observations.mask.fields["x"].sum()
+            assert mask_sum > 0, "Should have some observations to assimilate"
 
-        # Check that assimilation had some effect compared to pure forecast
-        # (This is a basic sanity check)
-        assert len(enks_result.fields["x"].mean(dim=0)) == n_steps, "Should have evolved over multiple time steps"
+            # Check that assimilation had some effect compared to pure forecast
+            # (This is a basic sanity check)
+            assert len(enks_result.fields["x"].mean(dim=0)) == n_steps, "Should have evolved over multiple time steps"
 
 
 if __name__ == "__main__":
