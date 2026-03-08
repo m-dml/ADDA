@@ -83,6 +83,13 @@ class State(ABC):
         new_state.time_axis = check_time_axis(time_axis, T)
         return new_state.clone()
 
+    def mean_on_batch_axis(self):
+        "Returns a new State with a batch size of 1, corresponding to the average of all batch elements of the input"
+        new_fields = TensorDict()
+        for k, v in self.fields.items():
+            new_fields[k] = v.mean(0, True)
+        return State(new_fields, self.time_axis).clone()
+
     def detach(self):
         """Detach from computation graph. See torch.Tensor.detach().
 

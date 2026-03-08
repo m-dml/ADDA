@@ -12,11 +12,14 @@ def mask_state(x: State, mask: State) -> TensorDict:
 
     Args:
         x (State): system state variable(s)
-        mask (State): mask with boolean
+        mask (State): mask with boolean. If x has a batch axis and mask does not, the mask will be broadcast.
     """
     x_masked = TensorDict(batch_size=())  # no batch dimensions after masking
     for key, v in x.fields.items():
-        x_masked[key] = v[mask.fields[key]]
+        if v.shape[0] > 1:
+            x_masked[key] = v[mask.fields[key].expand(v.shape[0], *mask.fields[key].shape[1:])]
+        else:
+            x_masked[key] = v[mask.fields[key]]
     return x_masked
 
 
