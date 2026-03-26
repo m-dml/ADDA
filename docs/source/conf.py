@@ -7,13 +7,13 @@ import os
 import shutil
 import sys
 
-sys.path.insert(0, os.path.abspath("../../da_tools"))
+sys.path.insert(0, os.path.abspath("../../adda"))
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
-project = "da-tools"
-copyright = "2025, m-dml team"
+project = "adda"
+copyright = "2026, m-dml team"
 author = "m-dml team"
 release = "0.1.0"
 
@@ -37,7 +37,7 @@ extensions = [
 add_module_names = True
 toc_object_entries_show_parents = "hide"
 templates_path = ["_templates"]
-exclude_patterns = ["../../da_tools/_version.py"]
+exclude_patterns = ["../../adda/_version.py"]
 autosummary_generate = True
 
 

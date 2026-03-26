@@ -3,12 +3,12 @@ from unittest import TestCase
 
 import numpy as np
 import torch
-from da_tools.observation.operators import MaskedIidGaussianTimeInterpolatedObsOp, random_sparse_noisy_obs
-from da_tools.probability.distributions import DiagonalGaussian
-from da_tools.system.state import State
-from da_tools.util.initialization import naive_initialization
-from da_tools.variational.base import assemble_analysis
-from da_tools.variational.weak_constraint_4dvar import wc4dvar_single_window, wc4dvar_sliding_window
+from adda.observation.operators import MaskedIidGaussianTimeInterpolatedObsOp, random_sparse_noisy_obs
+from adda.probability.distributions import DiagonalGaussian
+from adda.system.state import State
+from adda.util.initialization import naive_initialization
+from adda.variational.base import assemble_analysis
+from adda.variational.weak_constraint_4dvar import wc4dvar_single_window, wc4dvar_sliding_window
 from mdml_sim.lorenz96 import L96Simulator
 from tensordict import TensorDict
 

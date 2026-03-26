@@ -3,13 +3,13 @@ import warnings
 from typing import Callable, List, Tuple, Type, Union
 
 import torch
-from da_tools.observation.data import ObservationSet
-from da_tools.observation.operators import ObservationOperator
-from da_tools.probability.distributions import DiagonalGaussian, Distribution
-from da_tools.util.data import impose_batch_size
-from da_tools.util.initialization import naive_initialization
-from da_tools.util.state_space import rollout, same_shape
-from da_tools.util.typing import ListOfStates, State
+from adda.observation.data import ObservationSet
+from adda.observation.operators import ObservationOperator
+from adda.probability.distributions import DiagonalGaussian, Distribution
+from adda.util.data import impose_batch_size
+from adda.util.initialization import naive_initialization
+from adda.util.state_space import rollout, same_shape
+from adda.util.typing import ListOfStates, State
 from tensordict import TensorDict
 from torch import full_like, searchsorted, Tensor
 from torch.optim.optimizer import Optimizer
@@ -129,7 +129,7 @@ def sliding_windows(
 
 
 def process_extra_inputs(dynamic_inputs: State, static_inputs: State, time_axis: Tensor):
-    """Check and process dynamic/static inputs for 4dvar.
+    """Check and process dynamic/static inputs for 4D-Var.
 
     Args:
         dynamic_inputs (State): dynamic inputs to check
@@ -168,14 +168,14 @@ def process_4dvar_inputs(
     discard_partial: bool = False,
     rollout_init: bool = True,
 ) -> Tuple[Tensor, Union[List, Tensor], State, Distribution]:
-    """Check/update inputs for 4dvar routines.
+    """Check/update inputs for 4D-Var routines.
 
     Args:
         obs_op (ObservationOperator): mapping from system state sequence to observations
         m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
-        x_init (State): first guess for initial state (hard constraint) or all states (weak constraint).
+        x_init (State): first guess for initial state (strong-constraint) or all states (weak-constraint).
           Uses prior mean if None. should have a leading batch dimension, followed by time dimension for weak
             constraint.
         background_prior (Distribution): prior distribution in initial state
@@ -189,7 +189,7 @@ def process_4dvar_inputs(
             as a fraction of the window size (float) or as a number of time steps (int). Defaults to 0.25.
         discard_partial (bool, optional): Discard windows extending beyond final observation, defaults False.
         rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step,
-            for weak-constraint 4DVar
+            for weak-constraint 4D-Var
     """
     is_weak = model_error_distribs is not None
     if state_time_axis is not None:
@@ -207,7 +207,7 @@ def process_4dvar_inputs(
         state_time_axis_dt = state_time_axis.diff()
         assert torch.allclose(
             state_time_axis_dt, state_time_axis_dt[0], atol=1e-6, rtol=1e-3
-        ), "For weak-constraint 4DVar, the state time axis must be regular."
+        ), "For weak-constraint 4D-Var, the state time axis must be regular."
     T = state_time_axis.nelement()
 
     assert isinstance(observations, ObservationSet), "Observations must be of type ObservationSet"
@@ -231,18 +231,18 @@ def process_4dvar_inputs(
 
     if background_prior is not None:
         assert isinstance(background_prior, Distribution), "background_prior must be of type"
-        " da_tools.probability.distrubution"
+        " adda.probability.distrubution"
         assert isinstance(background_prior, DiagonalGaussian), "only diagonal Gaussian background priors"
         " are currently suported"
         background_prior.mu = impose_batch_size(background_prior.mu, (1, 1))
         background_prior.sigma = impose_batch_size(background_prior.sigma, (1, 1))
 
     if x_init is not None:
-        assert x_init.fields.shape[0] == 1, "batching is not supported for classical 4dvar"
+        assert x_init.fields.shape[0] == 1, "batching is not supported for classical 4D-Var"
         if background_prior is not None:
             assert same_shape(x_init.fields[:1, :1], background_prior.mean), "size mismsatch"
         if not is_weak:
-            assert x_init.fields.shape[1] == 1, "the initialization of hard-constraint 4dvar "
+            assert x_init.fields.shape[1] == 1, "the initialization of strong-constraint 4D-Var "
             "should have a time dimension of 1"
     elif not is_weak:
         x_init = State(background_prior.mean, time_axis=state_time_axis[:1])
@@ -261,7 +261,7 @@ def process_4dvar_inputs(
         assert same_shape(
             x_init.fields[:, 1:], model_error_distribs.mu
         ), "dimension mismatch between state sequence and model error prior"
-    x_init = x_init.detach().clone()  # might need to change this if we're differentiating through the 4dvar operations
+    x_init = x_init.detach().clone()  # might need to change this if we're differentiating through the 4D-Var operations
     x_init.fields.requires_grad_(True)
 
     dynamic_inputs, static_inputs = process_extra_inputs(dynamic_inputs, static_inputs, state_time_axis)
@@ -279,7 +279,7 @@ def process_wc4dvar_init(
     dynamic_inputs: State = None,
     static_inputs: State = None,
 ):
-    """Returns the time series corresponding to the initial state of the weak-constraint 4DVar optimization.
+    """Returns the time series corresponding to the initial state of the weak-constraint 4D-Var optimization.
 
     Args:
         x_init (State): a State passed as input to wc4dvar, containing either one time step or the whole time range
@@ -333,7 +333,7 @@ def sliding_window_4dvar(
     verbose=0,
     **kwargs,
 ) -> ListOfStates:
-    """Weak or hard constraint 4DVAR for overlapping windows of observations.
+    """Weak- or strong- constraint 4D-Var for overlapping windows of observations.
 
     Args:
         da_function (Callable): data assimiliation function to be used on each window
@@ -343,12 +343,12 @@ def sliding_window_4dvar(
         window_duration (Union[float, int]): window length in time units
         window_shift (Union[float, int], optional): shift between consecutive windows,
             as a fraction of window size (float) or as a number of time steps (int). Defaults to 0.25.
-        model_error_distribs (Distribution): distributions of model errors at each time step (None for hard constraint)
+        model_error_distribs (Distribution): distributions of model errors at each time step (only for weak-constraint)
         state_time_axis (Tensor, optional): The time axis on which the assimilated state should be defined.
             If unspecified, uses the time axis of x_init if possible, otherwise the time axis of obs_op.
         discard_partial (bool, optional): Drop windows extending beyond last obs, default False.
-        x_init (State): first guess of initial state (hard constriant) or state trajectory (weak constraint).
-          Uses prior mean if None. Should have leading batch, then time dimension (of length 1 for hard constraint).
+        x_init (State): first guess of initial state (strong-constraint) or state trajectory (weak-constraint).
+          Uses prior mean if None. Should have leading batch, then time dimension (of length 1 for strong-constraint).
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
         background_prior (StateDistribution, optional): background prior for first window. Defaults to None.
@@ -466,7 +466,7 @@ def sliding_window_4dvar(
                             time_axis=torch.cat([x_init_fromprev.time_axis, x_init_fromroll.time_axis], dim=0),
                         )
 
-                else:  # for hard constraint, we roll from start of this window to start of the next
+                else:  # for strong-constraint, we roll from start of this window to start of the next
                     t_rollout = obs_op.time_axis[s : next_s + 1]
                     x_init = rollout(m_dyn, t_rollout, x, dynamic_inputs[:, s:next_s], static_inputs)[
                         :, -1:
