@@ -2,11 +2,11 @@ from functools import partial
 from unittest import TestCase
 
 import torch
-from da_tools.observation.operators import random_sparse_noisy_obs
-from da_tools.probability.distributions import DiagonalGaussian
-from da_tools.system.state import State
-from da_tools.util.initialization import interp_initialization
-from da_tools.variational.weak_constraint_4dvar import wc4dvar_single_window
+from adda.observation.operators import random_sparse_noisy_obs
+from adda.probability.distributions import DiagonalGaussian
+from adda.system.state import State
+from adda.util.initialization import interp_initialization
+from adda.variational.weak_constraint_4dvar import wc4dvar_single_window
 from mdml_sim.lorenz96 import L96Simulator
 from tensordict import TensorDict
 

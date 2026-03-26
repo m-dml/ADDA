@@ -1,14 +1,14 @@
 from typing import Callable, Type
 
 import torch
-from da_tools.observation.data import ObservationSet
-from da_tools.observation.operators import ObservationOperator
-from da_tools.probability.distributions import Distribution
-from da_tools.system.state import State
-from da_tools.util.optimization import optimize
-from da_tools.util.state_space import rollout
-from da_tools.util.typing import ListOfStates
-from da_tools.variational.base import process_4dvar_inputs, sliding_window_4dvar
+from adda.observation.data import ObservationSet
+from adda.observation.operators import ObservationOperator
+from adda.probability.distributions import Distribution
+from adda.system.state import State
+from adda.util.optimization import optimize
+from adda.util.state_space import rollout
+from adda.util.typing import ListOfStates
+from adda.variational.base import process_4dvar_inputs, sliding_window_4dvar
 from tensordict import TensorDict
 from torch import Tensor
 from torch.nn.modules.loss import _Loss
@@ -16,8 +16,8 @@ from torch.optim.lr_scheduler import LRScheduler
 from torch.optim.optimizer import Optimizer
 
 
-class HC4DVarLoss(_Loss):
-    """Loss function class for hard-constraint 4dvar."""
+class SC4DVarLoss(_Loss):
+    """Loss function class for strong-constraint 4D-Var."""
 
     def __init__(
         self,
@@ -79,7 +79,7 @@ class HC4DVarLoss(_Loss):
         return -logp.mean(dim=0)  # mean over batch axis
 
 
-def hc4dvar_single_window(
+def sc4dvar_single_window(
     m_dyn: Callable,
     observations: ObservationSet,
     obs_op: ObservationSet,
@@ -98,7 +98,7 @@ def hc4dvar_single_window(
     loss_list: list = None,
     check_inputs: bool = True,
 ) -> State:
-    """Hard constraint 4DVAR for a single window of observations.
+    """Strong-constraint 4D-Var for a single window of observations.
 
     Args:
         m_dyn: time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
@@ -133,7 +133,7 @@ def hc4dvar_single_window(
             state_time_axis=state_time_axis,
         )
 
-    loss = HC4DVarLoss(
+    loss = SC4DVarLoss(
         m_dyn,
         observations,
         obs_op,
@@ -158,8 +158,8 @@ def hc4dvar_single_window(
     return State(fields, time_axis=x_init.time_axis)
 
 
-def hc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
-    """Hard constraint 4DVAR for overlapping windows of observations.
+def sc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
+    """Strong-constraint 4D-Var for overlapping windows of observations.
 
     Args:
         m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
@@ -181,4 +181,4 @@ def hc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
     Returns:
         ListOfStates: initial state for each assimilation window
     """
-    return sliding_window_4dvar(hc4dvar_single_window, *args, **kwargs)
+    return sliding_window_4dvar(sc4dvar_single_window, *args, **kwargs)

@@ -2,12 +2,12 @@ from functools import partial
 from unittest import TestCase
 
 import torch
-from da_tools.observation.operators import random_sparse_noisy_obs
-from da_tools.probability.distributions import DiagonalGaussian
-from da_tools.system.state import State
-from da_tools.util.initialization import naive_initialization
-from da_tools.variational.hard_constraint_4dvar import hc4dvar_single_window
-from da_tools.variational.weak_constraint_4dvar import wc4dvar_single_window
+from adda.observation.operators import random_sparse_noisy_obs
+from adda.probability.distributions import DiagonalGaussian
+from adda.system.state import State
+from adda.util.initialization import naive_initialization
+from adda.variational.strong_constraint_4dvar import sc4dvar_single_window
+from adda.variational.weak_constraint_4dvar import wc4dvar_single_window
 
 # import from the diffops/tridiag package
 from diffops.fabm.passive_model import PassiveModel
@@ -112,11 +112,11 @@ def setup_task(
     dynamic_inputs = State(TensorDict({"h": h, "nu": nu}, batch_size=h.shape[:2]))
 
     initialization = naive_initialization(observations)  # state estimate for all time points
-    initialization_hc = initialization[:, :1]  # first time point only
+    initialization_sc = initialization[:, :1]  # first time point only
 
     m_dyn = partial(next_step_function, forward_operator)
 
-    return groundtruth, initial_state, obs_op, observations, dynamic_inputs, m_dyn, initialization, initialization_hc
+    return groundtruth, initial_state, obs_op, observations, dynamic_inputs, m_dyn, initialization, initialization_sc
 
 
 def next_step_function(forward_operator, x: State, dt: float, dynamic_inputs: State, static_inputs: State):
@@ -136,21 +136,21 @@ def next_step_function(forward_operator, x: State, dt: float, dynamic_inputs: St
 
 
 class Test4DVarGotm(TestCase):
-    def test_singlewindow_hc4dvar_gotm(self, verbose=False):
-        _, initial_state, obs_op, observations, dynamic_inputs, m_dyn, _, initialization_hc = setup_task()
+    def test_singlewindow_sc4dvar_gotm(self, verbose=False):
+        _, initial_state, obs_op, observations, dynamic_inputs, m_dyn, _, initialization_sc = setup_task()
 
-        assimilated_ic = hc4dvar_single_window(
+        assimilated_ic = sc4dvar_single_window(
             m_dyn,
             observations,
             obs_op,
-            initialization_hc,
+            initialization_sc,
             dynamic_inputs=dynamic_inputs,
             optimizer_pars={"lr": 1.0},
             n_steps=1,  # 5,
             verbose=verbose,
         )
 
-        MSE0 = torch.mean((initialization_hc.fields["pelagic"].squeeze() - initial_state.fields["pelagic"]) ** 2)
+        MSE0 = torch.mean((initialization_sc.fields["pelagic"].squeeze() - initial_state.fields["pelagic"]) ** 2)
         MSE = torch.mean((assimilated_ic.fields["pelagic"].squeeze() - initial_state.fields["pelagic"]) ** 2)
 
         if verbose:

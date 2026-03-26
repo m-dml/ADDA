@@ -2,10 +2,10 @@ from abc import ABC, abstractmethod
 from typing import List, Tuple
 
 import torch
-from da_tools.system.state import State
-from da_tools.util.index import sorted_index_range
-from da_tools.util.mask import mask_state
-from da_tools.util.state_space import same_shape
+from adda.system.state import State
+from adda.util.index import sorted_index_range
+from adda.util.mask import mask_state
+from adda.util.state_space import same_shape
 from tensordict import TensorDict
 from torch import Tensor
 
