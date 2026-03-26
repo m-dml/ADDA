@@ -1,9 +1,9 @@
 from abc import ABC, abstractmethod
 from textwrap import indent
 
-from da_tools.system.state import State
-from da_tools.util.data import as_TensorDict
-from da_tools.util.state_space import same_shape, weighted_sse
+from adda.system.state import State
+from adda.util.data import as_TensorDict
+from adda.util.state_space import same_shape, weighted_sse
 from tensordict import TensorDict
 from torch import randn_like, Tensor
 

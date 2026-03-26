@@ -1,6 +1,6 @@
 import torch
-from da_tools.observation.data import FullStateObservationSet, MaskedStateObservationSet, ObservationSet
-from da_tools.system.state import State
+from adda.observation.data import FullStateObservationSet, MaskedStateObservationSet, ObservationSet
+from adda.system.state import State
 from scipy import interpolate
 from torch import full_like
 
@@ -104,7 +104,7 @@ def fast_initialization(observations: ObservationSet, default_value=torch.nan, c
     return State(init, observations.state.time_axis)
 
 
-def fast_initialization_hard_constraint(observations: ObservationSet, default_value=torch.nan, clone=False) -> State:
+def fast_initialization_strong_constraint(observations: ObservationSet, default_value=torch.nan, clone=False) -> State:
     """A basic initialization on the first time step of the series only, selecting the first available observation for
     each variable.
 

@@ -1,8 +1,8 @@
 import pytest
 import torch
-from da_tools.ensemble.enkf import EnKF, enkf
-from da_tools.observation.operators import random_sparse_noisy_obs
-from da_tools.system.state import State
+from adda.ensemble.enkf import EnKF, enkf
+from adda.observation.operators import random_sparse_noisy_obs
+from adda.system.state import State
 from tensordict import TensorDict
 
 
