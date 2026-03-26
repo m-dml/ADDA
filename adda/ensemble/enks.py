@@ -1,9 +1,9 @@
 from typing import Callable
 
 import torch
-from da_tools.observation.data import ObservationSet
-from da_tools.observation.operators import ObservationOperator
-from da_tools.system.state import State
+from adda.observation.data import ObservationSet
+from adda.observation.operators import ObservationOperator
+from adda.system.state import State
 from tensordict import TensorDict
 
 
@@ -17,7 +17,8 @@ class EnKS:
             n_members (int): Number of ensemble members
             n_variables (int): Number of state variables
             lag (int): Number of time steps on which to perform the analysis
-            initial_ensemble_std (float): Standard deviation for ensemble perturbations
+            initial_ensemble_std (Union[float, Tensor]): Standard deviation for ensemble perturbations.
+                If it is a float, assume a spherical Gaussian. If it is a Tensor, assume a diagonal Gaussian.
             inflation (float): Inflation factor to apply  on the ensemble after each analysis step
             linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
         """
@@ -50,7 +51,16 @@ class EnKS:
         # Generate all noise perturbations at once using vectorized operations
         # Shape: (n_members, *initial_tensor.shape)
         noise_shape = (self.n_members,) + initial_tensor.shape
-        noise_perturbations = torch.normal(mean=0.0, std=self.initial_ensemble_std, size=noise_shape)
+        if isinstance(self.initial_ensemble_std, float):
+            noise_perturbations = torch.normal(mean=0.0, std=self.initial_ensemble_std, size=noise_shape)
+        elif isinstance(self.initial_ensemble_std, torch.Tensor):
+            self.initial_ensemble_std = self.initial_ensemble_std.reshape(*initial_tensor.shape).unsqueeze(0)
+            self.initial_ensemble_std = self.initial_ensemble_std.expand(self.n_members, *initial_tensor.shape)
+            # assert self.initial_ensemble_std.shape == initial_tensor.shape, "Invalid shape for initial_ensemble_std"
+            std = self.initial_ensemble_std  # .unsqueeze(0).expand(*noise_shape)
+            noise_perturbations = torch.normal(mean=torch.zeros(*noise_shape), std=std)  # , size=noise_shape)
+        else:
+            raise RuntimeError(f"Invalid type for initial_ensemble_std: {type(self.initial_ensemble_std)}")
 
         # Create ensemble by broadcasting and adding noise to initial state
         # initial_tensor shape: (time_steps, n_variables)
@@ -406,7 +416,8 @@ def enks(
         static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
         lag (int): Number of time steps on which the smoothing is performed
         n_members (int): Number of ensemble members
-        initial_ensemble_std (float): Standard deviation for ensemble perturbations
+        initial_ensemble_std (Union[float, torch.Tensor]): Standard deviation for ensemble perturbations.
+            If it is a float, assume a spherical Gaussian. If it is a Tensor, assume a diagonal Gaussian.
         inflation (float): Inflation factor to apply  on the ensemble after each analysis step
         linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
         verbose (bool): If True, print detailed progress and diagnostic information
@@ -419,20 +430,22 @@ def enks(
 
     # Simply call the assimilate method of the EnKS object
     key = list(x_init.fields.keys())[0]
-    enks_obj = EnKS(
-        n_members=n_members,
-        n_variables=x_init.fields[key].shape[-1],
-        lag=lag,
-        initial_ensemble_std=initial_ensemble_std,
-        inflation=inflation,
-        linearize=linearize,
-    )
-    return enks_obj.assimilate(
-        m_dyn=m_dyn,
-        observations=observations,
-        obs_op=obs_op,
-        x_init=x_init,
-        dynamics_inputs=dynamics_inputs,
-        static_inputs=static_inputs,
-        verbose=verbose,
-    )
+
+    with torch.no_grad():
+        enks_obj = EnKS(
+            n_members=n_members,
+            n_variables=x_init.fields[key].shape[-1],
+            lag=lag,
+            initial_ensemble_std=initial_ensemble_std,
+            inflation=inflation,
+            linearize=linearize,
+        )
+        return enks_obj.assimilate(
+            m_dyn=m_dyn,
+            observations=observations,
+            obs_op=obs_op,
+            x_init=x_init,
+            dynamics_inputs=dynamics_inputs,
+            static_inputs=static_inputs,
+            verbose=verbose,
+        )

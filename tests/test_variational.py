@@ -1,12 +1,12 @@
 from unittest import TestCase
 
 import torch
-from da_tools.observation.operators import random_sparse_noisy_obs
-from da_tools.probability.distributions import DiagonalGaussian
-from da_tools.system.state import State
-from da_tools.util.state_space import allclose, rollout
-from da_tools.variational.base import assemble_analysis
-from da_tools.variational.hard_constraint_4dvar import hc4dvar_single_window, hc4dvar_sliding_window
+from adda.observation.operators import random_sparse_noisy_obs
+from adda.probability.distributions import DiagonalGaussian
+from adda.system.state import State
+from adda.util.state_space import allclose, rollout
+from adda.variational.base import assemble_analysis
+from adda.variational.strong_constraint_4dvar import sc4dvar_single_window, sc4dvar_sliding_window
 from tensordict import TensorDict
 
 
@@ -30,7 +30,7 @@ optimizer_pars = dict(
 n_steps = 10
 
 
-def generate_testdata_hc_id(ndims=3, T=5, obs_noise_sd=1.0, p_obs=1.0, use_tensordict=False, regular_time=True):
+def generate_testdata_sc_id(ndims=3, T=5, obs_noise_sd=1.0, p_obs=1.0, use_tensordict=False, regular_time=True):
     """Generate test data for variational unit algorithms."""
     mu_init, sigma_init = torch.zeros(1, 1, ndims), torch.ones(1, 1, ndims)
     if use_tensordict:
@@ -56,8 +56,8 @@ def generate_testdata_hc_id(ndims=3, T=5, obs_noise_sd=1.0, p_obs=1.0, use_tenso
     return x_all_gt, y_all, obs_op, prior, obs_noise_sd
 
 
-def true_posterior_hc_id(obs_op, y_all, prior, obs_noise_sd=1.0):
-    """Get the true posterior for a single-window hard constraint 4dvar test problem with identity dynamics.
+def true_posterior_sc_id(obs_op, y_all, prior, obs_noise_sd=1.0):
+    """Get the true posterior for a single-window strong-constraint 4D-Var test problem with identity dynamics.
 
     Args:
         obs_ops: observation operatros
@@ -83,15 +83,15 @@ def true_posterior_hc_id(obs_op, y_all, prior, obs_noise_sd=1.0):
 
 
 class TestVariational(TestCase):
-    def test_hc4dvar_singlewindow(self):
+    def test_sc4dvar_singlewindow(self):
         for use_tensordict in [False, True]:
             noise_sd = torch.rand(1).item() * 0.2 + 0.9
 
-            x_all, y_all, obs_op, prior, noise_sd = generate_testdata_hc_id(
+            x_all, y_all, obs_op, prior, noise_sd = generate_testdata_sc_id(
                 T=5, obs_noise_sd=noise_sd, use_tensordict=use_tensordict
             )
 
-            x0 = hc4dvar_single_window(
+            x0 = sc4dvar_single_window(
                 m_id,
                 y_all,
                 obs_op,
@@ -101,16 +101,16 @@ class TestVariational(TestCase):
                 n_steps=n_steps,
             )
 
-            gt_posterior = true_posterior_hc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
+            gt_posterior = true_posterior_sc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
 
             self.assertTrue(allclose(x0.fields, gt_posterior.mean), msg="incorrect posterior")
 
-    def test_hc4dvar_singlewindow_with_normalization(self):
+    def test_sc4dvar_singlewindow_with_normalization(self):
         noise_sd = torch.rand(1).item() * 0.2 + 0.9
 
-        x_all, y_all, obs_op, prior, noise_sd = generate_testdata_hc_id(T=5, obs_noise_sd=noise_sd, use_tensordict=True)
+        x_all, y_all, obs_op, prior, noise_sd = generate_testdata_sc_id(T=5, obs_noise_sd=noise_sd, use_tensordict=True)
 
-        x0 = hc4dvar_single_window(
+        x0 = sc4dvar_single_window(
             m_id,
             y_all,
             obs_op,
@@ -121,18 +121,18 @@ class TestVariational(TestCase):
             normalize=True,
         )
 
-        gt_posterior = true_posterior_hc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
+        gt_posterior = true_posterior_sc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
 
         self.assertTrue(allclose(x0.fields, gt_posterior.mean), msg="incorrect posterior")
 
-    def test_hc4dvar_singlewindow_with_irregular_time(self):
+    def test_sc4dvar_singlewindow_with_irregular_time(self):
         noise_sd = torch.rand(1).item() * 0.2 + 0.9
 
-        x_all, y_all, obs_op, prior, noise_sd = generate_testdata_hc_id(
+        x_all, y_all, obs_op, prior, noise_sd = generate_testdata_sc_id(
             T=5, obs_noise_sd=noise_sd, use_tensordict=True, regular_time=False
         )
 
-        x0 = hc4dvar_single_window(
+        x0 = sc4dvar_single_window(
             m_id,
             y_all,
             obs_op,
@@ -142,11 +142,11 @@ class TestVariational(TestCase):
             n_steps=n_steps,
         )
 
-        gt_posterior = true_posterior_hc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
+        gt_posterior = true_posterior_sc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
 
         self.assertTrue(allclose(x0.fields, gt_posterior.mean), msg="incorrect posterior")
 
-    def test_hc4dvar_slidingwindow(self):
+    def test_sc4dvar_slidingwindow(self):
         window_duration = 5
         shift_fraction = 0.4
 
@@ -154,11 +154,11 @@ class TestVariational(TestCase):
             for discard_partial in [False, True]:
                 obs_noise_sd = torch.rand(1).item() * 0.2 + 0.9
 
-                x_all, y_all, obs_op, prior, obs_noise_sd = generate_testdata_hc_id(
+                x_all, y_all, obs_op, prior, obs_noise_sd = generate_testdata_sc_id(
                     T=10, obs_noise_sd=obs_noise_sd, use_tensordict=use_tensordict
                 )
 
-                x0_eachwin, windows, idx_ranges = hc4dvar_sliding_window(
+                x0_eachwin, windows, idx_ranges = sc4dvar_sliding_window(
                     m_id,
                     y_all,
                     obs_op,
@@ -172,7 +172,7 @@ class TestVariational(TestCase):
                 )
                 dt = (obs_op.time_axis[-1] - obs_op.time_axis[0]) / len(obs_op.time_axis)
                 for i, ((s, e), (t_s, t_e)) in enumerate(zip(idx_ranges, windows)):
-                    gt_posterior = true_posterior_hc_id(
+                    gt_posterior = true_posterior_sc_id(
                         obs_op.restrict_time_domain(t_s, t_e + 1e-3 * dt),
                         y_all.restrict_time_domain(t_s, t_e + 1e-3 * dt),
                         prior,
@@ -197,7 +197,7 @@ class TestVariational(TestCase):
                     m_dyn=m_id,
                 )
 
-    def test_hc4dvar_slidingwindow_with_irregular_time(self):
+    def test_sc4dvar_slidingwindow_with_irregular_time(self):
         window_duration = 5
         shift_fraction = 0.4
 
@@ -205,11 +205,11 @@ class TestVariational(TestCase):
             for discard_partial in [False, True]:
                 obs_noise_sd = torch.rand(1).item() * 0.2 + 0.9
 
-                x_all, y_all, obs_op, prior, obs_noise_sd = generate_testdata_hc_id(
+                x_all, y_all, obs_op, prior, obs_noise_sd = generate_testdata_sc_id(
                     T=10, obs_noise_sd=obs_noise_sd, use_tensordict=use_tensordict, regular_time=False
                 )
 
-                x0_eachwin, windows, idx_ranges = hc4dvar_sliding_window(
+                x0_eachwin, windows, idx_ranges = sc4dvar_sliding_window(
                     m_id,
                     y_all,
                     obs_op,
@@ -223,7 +223,7 @@ class TestVariational(TestCase):
                 )
                 dt = (obs_op.time_axis[-1] - obs_op.time_axis[0]) / len(obs_op.time_axis)
                 for i, ((s, e), (t_s, t_e)) in enumerate(zip(idx_ranges, windows)):
-                    gt_posterior = true_posterior_hc_id(
+                    gt_posterior = true_posterior_sc_id(
                         obs_op.restrict_time_domain(t_s, t_e + 1e-3 * dt),
                         y_all.restrict_time_domain(t_s, t_e + 1e-3 * dt),
                         prior,

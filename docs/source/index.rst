@@ -18,4 +18,4 @@ API Reference
     :recursive:
     :template: custom-module.rst
 
-    da_tools
+    adda

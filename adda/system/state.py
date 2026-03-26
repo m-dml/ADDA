@@ -4,8 +4,8 @@ from textwrap import indent
 from typing import Dict, Union
 
 import torch
-from da_tools.util.data import isnumber
-from da_tools.util.index import sorted_index_range
+from adda.util.data import isnumber
+from adda.util.index import sorted_index_range
 from tensordict import TensorDict
 from torch import Tensor
 

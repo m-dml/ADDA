@@ -1,9 +1,10 @@
 from typing import Callable
 
-from da_tools.ensemble.enks import EnKS
-from da_tools.observation.data import ObservationSet
-from da_tools.observation.operators import ObservationOperator
-from da_tools.system.state import State
+import torch
+from adda.ensemble.enks import EnKS
+from adda.observation.data import ObservationSet
+from adda.observation.operators import ObservationOperator
+from adda.system.state import State
 
 
 class EnKF(EnKS):
@@ -18,7 +19,8 @@ class EnKF(EnKS):
         Args:
             n_members (int): Number of ensemble members
             n_variables (int): Number of state variables
-            initial_ensemble_std (float): Standard deviation for ensemble perturbations
+            initial_ensemble_std (Union[float, Tensor]): Standard deviation for ensemble perturbations.
+                If it is a float, assume a spherical Gaussian. If it is a Tensor, assume a diagonal Gaussian.
             inflation (float): Inflation factor to apply to the ensemble after each analysis step
             linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
         """
@@ -59,7 +61,8 @@ def enkf(
         dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
         static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
         n_members (int): Number of ensemble members
-        initial_ensemble_std (float): Standard deviation for ensemble perturbations
+        initial_ensemble_std (Union[float, Tensor]): Standard deviation for ensemble perturbations.
+            If it is a float, assume a spherical Gaussian. If it is a Tensor, assume a diagonal Gaussian.
         inflation (float): Inflation factor to apply  on the ensemble after each analysis step
         linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
         verbose (bool): If True, print detailed progress and diagnostic information
@@ -71,19 +74,21 @@ def enkf(
     assert isinstance(x_init, (State)), "x_init must be a State"
     assert x_init.n_fields() == 1, "Only states with one field are supported for EnKF now."
     key = list(x_init.fields.keys())[0]
-    enkf_obj = EnKF(
-        n_members=n_members,
-        n_variables=x_init.fields[key].shape[-1],
-        initial_ensemble_std=initial_ensemble_std,
-        inflation=inflation,
-        linearize=linearize,
-    )
-    return enkf_obj.assimilate(
-        m_dyn=m_dyn,
-        observations=observations,
-        obs_op=obs_op,
-        x_init=x_init,
-        dynamics_inputs=dynamics_inputs,
-        static_inputs=static_inputs,
-        verbose=verbose,
-    )
+
+    with torch.no_grad():
+        enkf_obj = EnKF(
+            n_members=n_members,
+            n_variables=x_init.fields[key].shape[-1],
+            initial_ensemble_std=initial_ensemble_std,
+            inflation=inflation,
+            linearize=linearize,
+        )
+        return enkf_obj.assimilate(
+            m_dyn=m_dyn,
+            observations=observations,
+            obs_op=obs_op,
+            x_init=x_init,
+            dynamics_inputs=dynamics_inputs,
+            static_inputs=static_inputs,
+            verbose=verbose,
+        )

@@ -2,15 +2,15 @@ from abc import ABC, abstractmethod
 from typing import Dict, List, Tuple, Union
 
 import torch
-from da_tools.observation.data import (
+from adda.observation.data import (
     FullStateObservationSet,
     GriddedPointObservationSet,
     MaskedStateObservationSet,
     ObservationSet,
 )
-from da_tools.system.state import State
-from da_tools.util.mask import mask_like, mask_like_from_tensor, mask_state, time_interpolation_of_regular_state
-from da_tools.util.state_space import same_shape, weighted_sse
+from adda.system.state import State
+from adda.util.mask import mask_like, mask_like_from_tensor, mask_state, time_interpolation_of_regular_state
+from adda.util.state_space import same_shape, weighted_sse
 from tensordict import TensorDict
 from torch import full_like, Tensor
 
