@@ -6,7 +6,7 @@ from torch import Tensor
 
 
 def as_TensorDict(x: Union[Tensor, TensorDict]):
-    """Cast a Tensor to a TensorDict as need, creating a field 'x'."""
+    """Cast a Tensor to a TensorDict as needed, creating a field 'x'."""
     if isinstance(x, Tensor):
         return TensorDict(x=x)
     else:

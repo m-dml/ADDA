@@ -179,7 +179,7 @@ def process_4dvar_inputs(
           Uses prior mean if None. should have a leading batch dimension, followed by time dimension for weak
             constraint.
         background_prior (Distribution): prior distribution in initial state
-        observations (ObservatationSet): observations data to be assimilated
+        observations (ObservationSet): observations data to be assimilated
         model_error_distribs (StateDistribution): distributions of model errors at
           each time step. Must have length 1 on batch axis.
         state_time_axis (Tensor, optional): The time axis on which the assimilated state should be defined.
@@ -338,7 +338,7 @@ def sliding_window_4dvar(
     Args:
         da_function (Callable): data assimiliation function to be used on each window
         m_dyn (Callable): time stepping operator, taking inputs x, t, dt, extra_inputs
-        observations (ObservatationSet): set of observations to be assimilated.
+        observations (ObservationSet): set of observations to be assimilated.
         obs_op (ObservationOperator): observation operator used to map between system states and observations
         window_duration (Union[float, int]): window length in time units
         window_shift (Union[float, int], optional): shift between consecutive windows,

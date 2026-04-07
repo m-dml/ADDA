@@ -1,4 +1,4 @@
-from typing import Callable
+from typing import Callable, Union
 
 import torch
 from adda.ensemble.enks import EnKS
@@ -40,10 +40,10 @@ def enkf(
     observations: ObservationSet,
     obs_op: ObservationOperator,
     x_init: State = None,
-    dynamics_inputs: State = None,
+    dynamic_inputs: State = None,
     static_inputs: State = None,
     n_members: int = 20,
-    initial_ensemble_std: float = 1.0,
+    initial_ensemble_std: Union[float, torch.Tensor] = 1.0,
     inflation: float = 1.0,
     linearize: bool = True,
     verbose: bool = False,
@@ -58,7 +58,7 @@ def enkf(
         observations (ObservationSet): Set of observations to be assimilated
         obs_op (ObservationOperator): Observation operator used to map between system states and observations
         x_init (State): Initial state for the ensemble mean
-        dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
+        dynamic_inputs (State): Extra inputs defined for each input state (e.g. TOA)
         static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
         n_members (int): Number of ensemble members
         initial_ensemble_std (Union[float, Tensor]): Standard deviation for ensemble perturbations.
@@ -88,7 +88,7 @@ def enkf(
             observations=observations,
             obs_op=obs_op,
             x_init=x_init,
-            dynamics_inputs=dynamics_inputs,
+            dynamic_inputs=dynamic_inputs,
             static_inputs=static_inputs,
             verbose=verbose,
         )

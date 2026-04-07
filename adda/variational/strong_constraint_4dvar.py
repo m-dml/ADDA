@@ -102,7 +102,7 @@ def sc4dvar_single_window(
 
     Args:
         m_dyn: time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
-        oobservations (ObservatationSet): set of observations to be assimilated.
+        oobservations (ObservationSet): set of observations to be assimilated.
         obs_op (ObservationOperator): observation operator used to map between system states and observations
         x_init (State): first guess of initial state for the first window. uses background prior mean if None.
           Should have a leading time dimension of length 1.
@@ -163,7 +163,7 @@ def sc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
 
     Args:
         m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
-        observations (ObservatationSet): set of observations to be assimilated.
+        observations (ObservationSet): set of observations to be assimilated.
         obs_op (ObservationOperator): observation operator used to map between system states and observations
         window_duration (Union[float, int]): window length in time units
         shift_fraction (float, optional): shift as fraction of window. Defaults to 0.25.

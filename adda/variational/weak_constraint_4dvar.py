@@ -197,7 +197,7 @@ def wc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
 
     Args:
         m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
-        observations (ObservatationSet): tensor or list of observations at each time point
+        observations (ObservationSet): tensor or list of observations at each time point
         obs_op (ObservationOperator): list of observation operators at each time point
         window_duration (Union[float, int]): window length in time units
         shift_fraction (float, optional): shift as fraction of window. Defaults to 0.25.

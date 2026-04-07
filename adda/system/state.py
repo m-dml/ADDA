@@ -3,6 +3,7 @@ from abc import ABC
 from textwrap import indent
 from typing import Dict, Union
 
+import tensordict
 import torch
 from adda.util.data import isnumber
 from adda.util.index import sorted_index_range
@@ -37,7 +38,7 @@ class State(ABC):
             if x.ndim < 2:
                 x.batch_size = v.shape[:2]
             else:
-                assert x.ndim == 2, "only batch and time dimensions can appear in the tensordict batch_size"
+                assert x.ndim == 2, f"invalid shape {x.ndim}, with batch size {x.batch_size}"
 
         assert isinstance(x, TensorDict), "x must be Tensor or TensorDict"
         self.time_axis = check_time_axis(time_axis, x.shape[1])
@@ -57,11 +58,14 @@ class State(ABC):
             tmin (float): beginning of new time domain
             tmax (float): end of new time domain
         """
-        s, e = sorted_index_range(self.time_axis, tmin, tmax)
-        new_fields = TensorDict()
-        for key in self.fields.keys():
-            new_fields[key] = self.fields[key][:, s:e, ...]
-        return State(new_fields, self.time_axis[s:e])
+        if len(self.time_axis) == 1 and self.time_axis[0] >= tmin and self.time_axis[0] <= tmax:
+            return self
+        else:
+            s, e = sorted_index_range(self.time_axis, tmin, tmax)
+            new_fields = TensorDict()
+            for key in self.fields.keys():
+                new_fields[key] = self.fields[key][:, s:e, ...]
+            return State(new_fields, self.time_axis[s:e])
 
     def restrict_fields(self, fields):
         """Returns a new State with a subset of the original fields.
@@ -157,7 +161,7 @@ class State(ABC):
             assert key.nelement() == self.fields.batch_size[0], "size mismatch"
             return State(self.fields[key], self.time_axis)
         else:
-            raise KeyError("invalid key")
+            raise KeyError(f"invalid key: {key}")
 
     def __setitem__(self, key, value):
         """Indexed assignement operator for State.
@@ -193,6 +197,42 @@ class State(ABC):
         else:
             raise NotImplementedError()
 
+    def __matmul__(self, other):
+        """Matrix multiplication of the fields of the State.
+
+        If other is a State, then it must have the same field names and same time axis as self. The result will be a new
+        State with the same time axis and from which all fields are matrix multiplications of the corresponding fields
+        of self and other.
+
+        If other is a matrix, then all fields in self are right-multiplied by other.
+
+        In all cases, the batch and time dimensions of the fields tensordict are batch dimensions in the multiplication,
+        so they should remain unchanged.
+        """
+        for key in self.fields.keys():
+            assert (
+                len(self.fields[key].shape) >= 4
+            ), "Each field must have at least 2 dimensions so that batch and time can"
+            " be considered as batch dimensions in the multiplication."
+        new_fields = TensorDict()
+        if isinstance(other, State):
+            assert (
+                self.n_fields() == other.n_fields()
+            ), f"The two States have respectively {self.n_fields()} and {other.n_fields()} fields"
+            assert (self.time_axis == other.time_axis).all(), "time axes must match"
+            for k in self.fields.keys():
+                new_fields[k] = self.fields[k] @ other.fields[k]
+        elif isinstance(other, Tensor):
+            for k in self.fields.keys():
+                new_fields[k] = self.fields[k] @ other
+        else:
+            raise TypeError("a State can only be mat-multiplied by a State or a Tensor")
+        new_state = State(new_fields, self.time_axis)
+        assert (
+            new_state.fields.batch_size == self.fields.batch_size
+        ), f"Batch dimensions have changed from {self.fields.batch_size} to {new_state.fields.batch_size}"
+        return new_state
+
     def __div__(self, other):
         """Division operator."""
         if isinstance(other, State):
@@ -217,6 +257,10 @@ class State(ABC):
             return State(self.fields + other.fields, self.time_axis)
         elif isnumber(other):
             return State(self.fields + other, self.time_axis)
+        elif isinstance(other, Tensor):
+            assert self.n_fields() == 1, "only States with one field can be summed to tensors"
+            key = list(self.fields.keys())[0]
+            return State(self.fields + TensorDict({key: other}), self.time_axis)
         else:
             raise NotImplementedError()
 
@@ -247,6 +291,15 @@ class State(ABC):
         else:
             raise NotImplementedError()
 
+    def cat(self, other, dim):
+        """Concatenate this State with another State, either in the batch dim (0) or the time dim (1)"""
+        assert isinstance(other, State), "Only a State can be concatenated to a State"
+        assert dim in [0, 1], "State objects can only be concatenated over dimension 0 or 1"
+        if dim == 0:
+            return State(tensordict.cat([self.fields, other.fields], dim), self.time_axis)
+        else:
+            return State(tensordict.cat([self.fields, other.fields], dim), torch.cat([self.time_axis, other.time_axis]))
+
     def __repr__(self) -> str:
         string_fields = indent(f"Fields: {self.fields}", 4 * " ")
         string_time_axis = indent(f"Time axis: {self.time_axis}", 4 * " ")
@@ -264,7 +317,7 @@ def check_time_axis(time_axis, T):
         return torch.arange(T)
     else:
         assert isinstance(time_axis, Tensor), f"{time_axis} is not a tensor"
-        assert time_axis.ndim == 1, "time axis must have one dimension"
+        assert time_axis.ndim == 1, f"time axis must have one dimension, got shape {time_axis.shape}"
         assert time_axis.nelement() == T, f"time_axis has {time_axis.nelement()} elements, should have T={T}"
         if T == 0:
             warnings.warn("Instantiating an empty State")
