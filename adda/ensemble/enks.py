@@ -1,4 +1,4 @@
-from typing import Callable
+from typing import Callable, Union
 
 import torch
 from adda.observation.data import ObservationSet
@@ -105,6 +105,8 @@ class EnKS:
 
     def compute_kalman_gain_no_linearization(self, x, HXt, R, yhat_ensemble_members):
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
+        if len(R.shape) == 1:
+            R = torch.diag(R)
         n_members, lag, n_variables = x.shape
         xp_lag = x - x.mean(axis=0).reshape(lag, n_variables)  # (n_members, lag, n_variables)
         xp_lag = xp_lag.flatten(1, 2)  # (n_members, lag*n_variables)
@@ -116,55 +118,17 @@ class EnKS:
         K = torch.linalg.solve(M.T, BHt.T).T
         return K
 
-    def forecast_step(self, m_dyn, dt, dynamics_inputs=None, static_inputs=None):
+    def forecast_step(self, m_dyn, dt, dynamic_inputs=None, static_inputs=None):
         """Forecast all ensemble members one time step forward using m_dyn.
 
         Args:
             m_dyn (Callable): Model dynamics function that handles batched State objects
             dt (float): Time step
-            dynamics_inputs (State): Dynamic inputs for the model
+            dynamic_inputs (State): Dynamic inputs for the model
             static_inputs (State): Static inputs for the model
         """
-        # Extract the current state (last time step) from all ensemble members
-        current_ensemble = self.ensemble.fields[self.key][:, -1, :]  # Shape: (n_members, n_variables)
-
-        # Create State object with all ensemble members for the current time step
-        # Shape: (n_members, 1, n_variables) - batch, time, variables
-        current_state_fields = TensorDict(
-            x=current_ensemble.unsqueeze(1),  # Add time dimension: (n_members, 1, n_variables)
-            batch_size=(self.n_members, 1),
-        )
-
-        last_time = self.ensemble.time_axis[-1:]
-        current_state = State(current_state_fields, time_axis=last_time)
-
-        # Use m_dyn to forecast all ensemble members at once
-        try:
-            forecasted_state = m_dyn(current_state, dt, dynamics_inputs, static_inputs)
-            # Extract forecasted ensemble: (n_members, 1, n_variables) -> (n_members, n_variables)
-            forecasted_ensemble = forecasted_state.fields[self.key][:, -1, :]
-            new_time = forecasted_state.time_axis
-        except Exception as e:
-            raise RuntimeError(f"m_dyn failed: {e}")
-
-        # Update time axis
-        new_time_axis = torch.cat([self.ensemble.time_axis, new_time])
-
-        # Add forecasted state to ensemble history
-        # Shape: (n_members, 1, n_variables) to concatenate along time dimension
-        forecasted_tensor = forecasted_ensemble.unsqueeze(1)
-
-        # Concatenate with existing ensemble along time dimension
-        updated_ensemble_fields = torch.cat([self.ensemble.fields[self.key], forecasted_tensor], dim=1)
-
-        # Update ensemble State object
-        ensemble_fields = TensorDict(
-            x=updated_ensemble_fields, batch_size=(self.n_members, updated_ensemble_fields.shape[1])
-        )
-
-        self.ensemble = State(ensemble_fields, time_axis=new_time_axis)
-
-        return forecasted_ensemble  # Shape: (n_members, n_variables)
+        forecasted_state = m_dyn(self.ensemble[:, -1:], dt, dynamic_inputs, static_inputs)
+        self.ensemble = self.ensemble.cat(forecasted_state, 1)
 
     def analysis_step(self, H, obs_data, obs_op, R, time_step_idx):
         """Perform the analysis (update) step using observations.
@@ -179,19 +143,17 @@ class EnKS:
         n_obs = H.shape[0]
         assert n_obs > 0, "attempting to perform an analysis with no observations, which is not possible"
         assert isinstance(obs_data, torch.Tensor), "obs_data argument must be a Tensor"
+        assert isinstance(R, torch.Tensor) and R.shape == (n_obs, n_obs), "R must be a Tensor of size (n_obs, n_obs)"
 
         # Compute Kalman gain using the provided function
         next_lag = min(self.lag, self.ensemble.fields[self.key].shape[1])  # shorter lag for first few time steps
         X_lag = self.ensemble.fields[self.key][:, -next_lag:, :]  # Shape: (n_members, current_lag, n_variables)
         K = self.compute_kalman_gain(X_lag, H, R, no_B=True, no_inverse=True)  # Shape: (current_lag*n_variables, n_obs)
 
-        # Generate perturbed observations for all ensemble members at once
-        # Create standard normal noise and scale it
-        obs_std = torch.sqrt(torch.diag(R))  # Shape: (n_obs,)
-        # Generate standard normal noise: (n_members, n_obs)
-        standard_noise = torch.randn(self.n_members, len(obs_data))
-        # Scale by observation standard deviations
-        obs_noise_matrix = standard_noise * obs_std.unsqueeze(0)  # Broadcasting: (n_members, n_obs)
+        # Construct the observation noise matrix (computes a Cholesky decomp, so it might be inefficient)
+        obs_noise_matrix = torch.distributions.multivariate_normal.MultivariateNormal(torch.zeros(n_obs), R).sample(
+            (self.n_members,)
+        )
 
         # Broadcast observations and add noise for all ensemble members
         y_pert_matrix = obs_data.unsqueeze(0) + obs_noise_matrix  # Shape: (n_members, n_obs)
@@ -223,7 +185,7 @@ class EnKS:
         Args:
             obs_data (Tensor): Available observations at the current time step
             obs_op (ObservationOperator): Observation operator used to map between system states and observations
-            R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs)
+            R (torch.Tensor): Observation error covariance matrix, shape (n_obs) or (n_obs, n_obs)
             time_step_idx (int): Current time step index
             n_obs (int): The number of observations.
                 It can be computed from the observations argument, but we only compute it if it is not provided.
@@ -232,6 +194,7 @@ class EnKS:
         n_obs = obs_data.shape[0]
         assert n_obs > 0, "attempting to perform an analysis with no observations, which is not possible"
         assert isinstance(obs_data, torch.Tensor), "obs_data argument must be a Tensor"
+        assert isinstance(R, torch.Tensor) and R.shape == (n_obs, n_obs), "R must be a Tensor of size (n_obs, n_obs)"
 
         # Convert ensemble State object to matrix form
         X = self.ensemble[:, -1:]  # Last state in the ensemble
@@ -252,13 +215,10 @@ class EnKS:
             X_lag, H_X, R, yhat_ensemble_members
         )  # Shape: (current_lag*n_variables, n_obs)
 
-        # Generate perturbed observations for all ensemble members at once
-        # Create standard normal noise and scale it
-        obs_std = torch.sqrt(torch.diag(R))  # Shape: (n_obs,)
-        # Generate standard normal noise: (n_members, n_obs)
-        standard_noise = torch.randn(self.n_members, len(obs_data))
-        # Scale by observation standard deviations
-        obs_noise_matrix = standard_noise * obs_std.unsqueeze(0)  # Broadcasting: (n_members, n_obs)
+        # Construct the observation noise matrix (computes a Cholesky decomp, so it might be inefficient)
+        obs_noise_matrix = torch.distributions.multivariate_normal.MultivariateNormal(torch.zeros(n_obs), R).sample(
+            (self.n_members,)
+        )
 
         # Broadcast observations and add noise for all ensemble members
         y_pert_matrix = obs_data.unsqueeze(0) + obs_noise_matrix  # Shape: (n_members, n_obs)
@@ -285,7 +245,7 @@ class EnKS:
         observations: ObservationSet,
         obs_op: ObservationSet,
         x_init: State = None,
-        dynamics_inputs: State = None,
+        dynamic_inputs: State = None,
         static_inputs: State = None,
         verbose: bool = False,
     ) -> tuple:
@@ -296,7 +256,7 @@ class EnKS:
             observations (ObservationSet): Set of observations to be assimilated
             obs_op (ObservationOperator): Observation operator used to map between system states and observations
             x_init (State): Initial state for the ensemble mean
-            dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
+            dynamic_inputs (State): Extra inputs defined for each input state (e.g. TOA)
             static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
             verbose (bool): If True, print detailed progress and diagnostic information
 
@@ -310,16 +270,26 @@ class EnKS:
         self.initialize_ensemble(x_init)
 
         # Get time step from observation operator - throw error if insufficient time steps
-        if len(obs_op.time_axis) < 2:
+        if len(observations.state.time_axis) < 2:
             raise ValueError(
                 f"Observation operator time_axis must have at least 2 time steps to compute dt, "
                 f"but got {len(obs_op.time_axis)} time step(s). "
                 f"Cannot determine time step for assimilation."
             )
+        self.R = (
+            torch.linalg.inv(obs_op.P_chol.fields[self.key][0, 0] @ obs_op.P_chol.fields[self.key][0, 0].T)
+            if hasattr(obs_op, "P_chol")
+            else None
+        )
 
-        for t_idx in range(len(obs_op.time_axis) - 1):
-            dt = obs_op.time_axis[t_idx + 1] - obs_op.time_axis[t_idx]
-            self.forecast_step(m_dyn, dt, dynamics_inputs, static_inputs)
+        assert self.R is None or (
+            len(self.R.shape) == 2 and self.R.shape[0] == self.R.shape[1]
+        ), f"invalid shape for R: {self.R.shape}"
+
+        for t_idx in range(1, len(observations.state.time_axis)):
+            dt = observations.state.time_axis[t_idx] - observations.state.time_axis[t_idx - 1]
+            di = dynamic_inputs[:, t_idx - 1 : t_idx] if dynamic_inputs is not None else None
+            self.forecast_step(m_dyn, dt, di, static_inputs)
 
             if hasattr(obs_op, "mask"):
                 # Get the mask for this time step to identify observed variables
@@ -327,14 +297,16 @@ class EnKS:
                 # Extract observed values where mask is True
                 observations_t = observations.state.fields[self.key][0, t_idx, mask_t]  # Shape: (n_obs,)
                 # Extract sigma values only at observed locations
-                sigma_obs = obs_op.sigma.fields[self.key][0, t_idx, mask_t]  # Shape: (n_obs,)
+                if self.R is None:
+                    sigma_obs = obs_op.sigma.fields[self.key][0, t_idx, mask_t]  # Shape: (n_obs,)
             else:
                 observations_t = observations.state.fields[self.key][0, t_idx]
-                sigma_obs = obs_op.sigma.fields[self.key][0, t_idx]
+                if self.R is None:
+                    sigma_obs = obs_op.sigma.fields[self.key][0, t_idx]
 
             if observations_t.shape[0] > 0:
                 # Create diagonal R matrix with variances (sigma^2) at observed locations only
-                R_t = torch.diag(sigma_obs**2)  # Shape: (n_obs, n_obs)
+                R_t = torch.diag(sigma_obs**2) if self.R is None else self.R  # Shape: (n_obs) or (n_obs, n_obs)
                 if self.linearize:
                     assert hasattr(obs_op, "linearize"), "The observation operator must have a 'linearize' method."
                     # Linearize observation operator at current time step to get H matrix
@@ -393,11 +365,11 @@ def enks(
     observations: ObservationSet,
     obs_op: ObservationOperator,
     x_init: State = None,
-    dynamics_inputs: State = None,
+    dynamic_inputs: State = None,
     static_inputs: State = None,
     lag=10,
     n_members: int = 20,
-    initial_ensemble_std: float = 1.0,
+    initial_ensemble_std: Union[float, torch.Tensor] = 1.0,
     inflation: float = 1.0,
     linearize: bool = True,
     verbose: bool = False,
@@ -412,7 +384,7 @@ def enks(
         observations (ObservationSet): Set of observations to be assimilated
         obs_op (ObservationOperator): Observation operator used to map between system states and observations
         x_init (State): Initial state for the ensemble mean
-        dynamics_inputs (State): Extra inputs defined for each input state (e.g. TOA)
+        dynamic_inputs (State): Extra inputs defined for each input state (e.g. TOA)
         static_inputs (State): Extra inputs that don't vary over time (e.g. bathymetry)
         lag (int): Number of time steps on which the smoothing is performed
         n_members (int): Number of ensemble members
@@ -445,7 +417,7 @@ def enks(
             observations=observations,
             obs_op=obs_op,
             x_init=x_init,
-            dynamics_inputs=dynamics_inputs,
+            dynamic_inputs=dynamic_inputs,
             static_inputs=static_inputs,
             verbose=verbose,
         )

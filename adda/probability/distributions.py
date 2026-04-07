@@ -39,10 +39,52 @@ class Distribution(ABC):
         raise NotImplementedError
 
 
-class DiagonalGaussian(Distribution):
-    """Diagonal normal distribution.
+class Gaussian(Distribution):
+    """Normal distribution.
 
     Mu/Sigma are tensordicts, with optional batch dimensions.
+
+    Args:
+        mu (TensorDict): mean of distribution per each system variable
+        sigma (TensorDict): covariance matrix for each pair of variables
+    """
+
+    def __init__(self, mu: TensorDict, sigma: TensorDict):
+        raise NotImplementedError
+
+    def log_prob(self, x: TensorDict, normalized: bool = False) -> Tensor:
+        """Compute log probability, summing over all non-batch axes.
+
+        Args:
+            x (TensorDict): variables for which to evaluate the density
+            normalized (bool): whether to normalize log probability
+        """
+        raise NotImplementedError
+
+    def sample(self, n_samples: int = None) -> State:
+        """Sample from the distribution on states.
+
+        Args:
+            n_samples (int): number of samples to draw from the distribution
+        """
+        raise NotImplementedError
+
+    @property
+    def mean(self):
+        """Mean of distribution."""
+        return self.mu
+
+    def __repr__(self) -> str:
+        raise NotImplementedError
+
+    def __getitem__(self, key):
+        raise NotImplementedError
+
+
+class DiagonalGaussian(Gaussian):
+    """Diagonal normal distribution.
+
+    Mu/sigma are tensordicts, with optional batch dimensions.
 
     Args:
         mu (TensorDict): mean of distribution per each system variable
@@ -76,11 +118,6 @@ class DiagonalGaussian(Distribution):
             new_shape = (n_samples, *mu.shape[1:])
             mu, sigma = mu.expand(new_shape), sigma.expand(new_shape)
         return mu + randn_like(mu) * sigma
-
-    @property
-    def mean(self):
-        """Mean of distribution."""
-        return self.mu
 
     def __getitem__(self, key):
         """Indexing operator.
