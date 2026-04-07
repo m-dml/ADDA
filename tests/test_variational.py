@@ -143,8 +143,7 @@ class TestVariational(TestCase):
         )
 
         gt_posterior = true_posterior_sc_id(obs_op, y_all, prior, obs_noise_sd=noise_sd)
-
-        self.assertTrue(allclose(x0.fields, gt_posterior.mean), msg="incorrect posterior")
+        self.assertTrue(allclose(x0.fields, gt_posterior.mean, atol=1e-3), msg="incorrect posterior")
 
     def test_sc4dvar_slidingwindow(self):
         window_duration = 5

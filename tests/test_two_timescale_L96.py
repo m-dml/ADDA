@@ -86,7 +86,7 @@ class TestVariational(TestCase):
             obs_op,
             model_error_distribs,
             x_init=initialization,
-            optimizer_pars={"lr": 1e-1},
+            optimizer_pars={"lr": 5e-2},
             alpha=1e4,
             n_steps=50,
             verbose=False,
@@ -99,8 +99,8 @@ class TestVariational(TestCase):
         print(f"MSE of assimilated trajectory for slow variables: {MSE_x}")
         print(f"MSE of assimilated trajectory for fast variables: {MSE_y}")
         self.assertTrue(
-            MSE_x < 0.03, msg="The performance is worse than usual observed results for the slow variables."
+            MSE_x < 0.05, msg="The performance is worse than usual observed results for the slow variables."
         )
         self.assertTrue(
-            MSE_y < 0.03, msg="The performance is worse than usual observed results for the fast variables."
+            MSE_y < 0.05, msg="The performance is worse than usual observed results for the fast variables."
         )

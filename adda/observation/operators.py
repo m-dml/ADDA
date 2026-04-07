@@ -58,6 +58,8 @@ class ObservationOperator(ABC):
             x (State): current state
             first_time_ind (int): first time index of the range of observation time axis on which the state is defined.
             last_time_ind (int): last time index of the range of observation time axis on which the state is defined.
+
+        Returns (yhat): TensorDict
         """
         raise NotImplementedError
 
@@ -114,7 +116,7 @@ class IidGaussianObsOp(ObservationOperator):
         """
         return IidGaussianObsOp(self.sigma.restrict_time_domain(tmin, tmax))
 
-    def conditional_mean(self, x: State, first_time_ind: int = 0, last_time_ind: int = -1):
+    def conditional_mean(self, x: State, first_time_ind: int = 0, last_time_ind: int = None):
         """Returns the conditional mean of the observations given a state x. It can also be understood as directly
         applying the observation operator with no observation noise. If x does not cover the entire range of
         observations, we assume that it corresponds to a slice of the observation time axis, which must be specified
@@ -122,12 +124,16 @@ class IidGaussianObsOp(ObservationOperator):
 
         Args:
             x (State): current state
-            first_time_ind (int): first time index of the range of observation time axis on which the state is defined.
-            last_time_ind (int): last time index of the range of observation time axis on which the state is defined.
+            first_time_ind (int): ignored for this observation operator class.
+            last_time_ind (int): ignored for this observation operator class.
+
+        Returns (yhat): TensorDict
         """
+        if last_time_ind is None:
+            last_time_ind = len(x.time_axis)
         yhat = TensorDict(batch_size=())  # no batch dimensions
         for key, v in x.fields.items():
-            yhat[key] = v[:, first_time_ind:last_time_ind]
+            yhat[key] = v
         return yhat
 
     def linearize(self, idx_time: int) -> State:
@@ -156,6 +162,81 @@ class IidGaussianObsOp(ObservationOperator):
     def to(self, *args, **kwargs):
         """Returns a copy of the observation operator with its sigma set as specified by the arguments."""
         return IidGaussianObsOp(self.sigma.to(*args, **kwargs), self.sample_points, self.time_axis)
+
+
+class LinearGaussianObsOp(ObservationOperator):
+    """Linear Gaussian observation operator.
+
+    The operator defines a time-invariant linear mapping from states to observations. Observations must have a single
+    field and a single dimension.
+    """
+
+    def __init__(self, H: State, P_chol: State = None):
+        """Args:
+        H (State): Linear mappings from each field to the observations.
+        P_chol (State): Cholesky factor of precision matrices (inverse covariance matrices) for observation noise.
+        """
+        self.H, self.P_chol, self.key, self.n_input_fields = (
+            H,
+            P_chol,
+            list(P_chol.fields.keys())[0],
+            len(H.fields.keys()),
+        )
+        assert len(P_chol.fields.keys()) == 1, "observations must have a single field"
+        assert (P_chol.time_axis == H.time_axis).all(), "time axes of P_chol and H must match."
+
+    def conditional_mean(self, x: State, first_time_ind: int = 0, last_time_ind: int = None):
+        """Returns the conditional mean of the observations given a state x. It can also be understood as directly
+        applying the observation operator with no observation noise. If x does not cover the entire range of
+        observations, we assume that it corresponds to a slice of the observation time axis, which must be specified
+        using arguments first_time_ind and last_time_ind.
+
+        Args:
+            x (State): current state
+            first_time_ind (int): ignored for this observation operator class.
+            last_time_ind (int): ignored for this observation operator class.
+
+        Returns (yhat): TensorDict
+        """
+        if last_time_ind is None:
+            last_time_ind = len(x.time_axis)
+        assert len(x.fields.keys()) == self.n_input_fields, f"x must have {self.n_input_fields} fields"
+        mu_y = 0.0
+        for k in x.fields.keys():
+            s = x.fields[k].shape
+            v = x.fields[k].reshape(s[0] * s[1], -1, 1)
+            mu_y += (self.H.fields[k] @ v).reshape(s[0], s[1], -1)
+        return TensorDict({self.key: mu_y})
+
+    def log_prob(self, x: State, y: FullStateObservationSet, normalized: bool = False) -> float:
+        mu_y = self.conditional_mean(x)
+        r = y[self.key] - mu_y
+        logp = ((self.P_chol[self.key] @ r.unsqueeze(-1)) ** 2).sum()
+        if normalized:
+            raise NotImplementedError
+        return logp
+
+    def sample(self, x: State) -> FullStateObservationSet:
+        mu_y = self.conditional_mean(x)  # (B, T, dim_obs)
+        noise = torch.randn_like(mu_y[self.key]).unsqueeze(-1)  # (B, T, dim_obs, 1)
+        samples = (
+            torch.linalg.solve(self.P_chol.fields[self.key], noise).squeeze(-1) + mu_y[self.key]
+        )  # multiply by inverse Cholesky factor
+        y = State(TensorDict({self.key: samples}), time_axis=x.time_axis)
+        return FullStateObservationSet(y)
+
+    def restrict_time_domain(self, tmin: float, tmax: float):
+        """Since this operator is time-invariant, returs the same operator.
+
+        Args:
+            tmin (float): beginning of new time domain
+            tmax (float): end of new time domain
+        """
+        return self
+
+    def linearize(self, idx_time: int) -> State:
+        """Simply returns the observation matrix (which is invariant in time)"""
+        return self.H.fields[self.key].squeeze()
 
 
 class MaskedIidGaussianObsOp(ObservationOperator):
@@ -220,7 +301,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             sample_points=self.sample_points,
         )
 
-    def conditional_mean(self, x: State, first_time_ind: int = 0, last_time_ind: int = -1):
+    def conditional_mean(self, x: State, first_time_ind: int = 0, last_time_ind: int = None):
         """Returns the conditional mean of the observations given a state x. It can also be understood as directly
         applying the observation operator with no observation noise. If x does not cover the entire range of
         observations, we assume that it corresponds to a slice of the observation time axis, which must be specified
@@ -230,7 +311,11 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             x (State): current state
             first_time_ind (int): first time index of the range of mask time axis on which the state is defined.
             last_time_ind (int): last time index of the range of mask time axis on which the state is defined.
+
+        Returns (yhat): TensorDict
         """
+        if last_time_ind is None:
+            last_time_ind = len(x.time_axis)
         yhat = mask_state(x, self.mask[:, first_time_ind:last_time_ind])
         return yhat
 
