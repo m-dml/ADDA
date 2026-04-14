@@ -1,5 +1,5 @@
-from NLADV.time_stepping import TimeIntegrator
 import torch
+from NLADV.time_stepping import TimeIntegrator
 
 
 class NonlinAdv1D(torch.nn.Module):
@@ -52,7 +52,10 @@ class NonlinAdv1D(torch.nn.Module):
         return u_next
 
     def integrate(self, time, state):
-        """Necessary to fit the convention of adda. Integrate the state forward in time and return the full trajectory."""
+        """Necessary to fit the convention of adda.
+
+        Integrate the state forward in time and return the full trajectory.
+        """
         B, S = state.shape
         rollout = []
         for _ in range(len(time)):
