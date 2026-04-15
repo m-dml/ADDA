@@ -110,15 +110,15 @@ class ImplicitEuler(TimeIntegrator):
 
     def __init__(self, dt, lin_op):
         super().__init__(dt)
-        self.lin_op = lin_op
+        self.register_buffer("lin_op", lin_op)
         self._precompute()
 
     def _precompute(
         self,
     ):
         """Precompute the Implicit Euler coefficients."""
-        self.num_lin = self.dt
-        self.den_lin = 1.0 - self.dt * self.lin_op
+        self.register_buffer("num_lin", self.dt)
+        self.register_buffer("den_lin", 1.0 - self.dt * self.lin_op)
 
     def step(self, u, u_hat, nl_hat):
         """Perform a single Implicit Euler time step."""
@@ -133,13 +133,13 @@ class AB2AM2(TimeIntegrator):
 
     def __init__(self, dt, lin_op):
         super().__init__(dt)
-        self.lin_op = lin_op
+        self.register_buffer("lin_op", lin_op)
         self._precompute()
 
     def _precompute(self, *args):
         """Precompute the AB2AM2 coefficients."""
-        self.num_lin = 1.0 + 0.5 * self.dt * self.lin_op
-        self.den_lin = 1.0 - 0.5 * self.dt * self.lin_op
+        self.register_buffer("num_lin", 1.0 + 0.5 * self.dt * self.lin_op)
+        self.register_buffer("den_lin", 1.0 - 0.5 * self.dt * self.lin_op)
 
     def step(self, u, u_hat, u_hat_prev, nl_hat):
         """Perform a single AB2AM2 time step."""
