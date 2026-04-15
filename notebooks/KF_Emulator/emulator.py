@@ -1,10 +1,11 @@
-from torch import nn
-import torch
 import neuralop
+import torch
+from torch import nn
 
 
 class Emulator(nn.Module):
-    """Emulator class that loads a pretrained FNO2d model and provides a method for integrating the state forward in time."""
+    """Emulator class that loads a pretrained FNO2d model and provides a method for integrating the state forward in
+    time."""
 
     def __init__(self, pretrained_checkpoint_path=None):
         super().__init__()
