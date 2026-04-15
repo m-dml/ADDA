@@ -24,8 +24,8 @@ class NonlinAdv1D(torch.nn.Module):
         self.coeffs = linear_coeffs
         self.advect_coeff = advect_coeff
         self.dtype = dtype
-        device = device or torch.device("cpu")
-        wavenum = torch.fft.rfftfreq(num_spat, d=domain_size / num_spat, device=device, dtype=dtype)
+        self.device = device or torch.device("cpu")
+        wavenum = torch.fft.rfftfreq(num_spat, d=domain_size / num_spat, device=self.device, dtype=dtype)
         alias_mask = wavenum < 2 / 3 * torch.max(wavenum)
         spat_der = 1j * 2 * torch.pi * wavenum
         lin_op = sum(c * (spat_der**k) for k, c in enumerate(linear_coeffs))
