@@ -234,7 +234,7 @@ def process_4dvar_inputs(
         if c_proj is not None:
             raise ValueError(
                 "projection of the initial state to the model space is"
-                " currently not supported for multi-window 4D-Var"
+                " currently not supported for sliding-window 4D-Var"
             )
     else:
         windows, idx_ranges = None, None
@@ -264,7 +264,8 @@ def process_4dvar_inputs(
         " are currently suported"
         if c_proj is not None:
             raise ValueError(
-                "projection of the initial state to the model space is currently not supported for weak-constraint 4D-Var"
+                "projection of the initial state to the model space is"
+                " currently not supported for weak-constraint 4D-Var"
             )
 
         x_init = process_wc4dvar_init(
@@ -374,7 +375,7 @@ def sliding_window_4dvar(
         n_steps (int): the number of optimization steps
         verbose (bool): if True, print loss at each iteration. default is False
         c_proj (Callable, optional): kept for API compatibility and forwarded to input checks.
-            Multi-window mode currently does not support c_proj and raises an assertion if provided.
+            Sliding-window mode currently does not support c_proj and raises an assertion if provided.
 
     Returns:
         ListOfStates: initial state for each assimilation window

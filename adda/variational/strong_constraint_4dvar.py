@@ -127,7 +127,7 @@ def sc4dvar_single_window(
         state_time_axis (float, optional): the time axis for the state predictions during optimization.
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
-        background_prior (StateDistribution): prior distribution on initial control state
+        background_prior (StateDistribution): prior distribution on initial state
         normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
         optimizer_class: class of a pytorch optimizer, default is LBFGS
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
