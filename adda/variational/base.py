@@ -167,6 +167,7 @@ def process_4dvar_inputs(
     window_shift: Union[float, int] = None,
     discard_partial: bool = False,
     rollout_init: bool = True,
+    c_proj: Callable = None,
 ) -> Tuple[Tensor, Union[List, Tensor], State, Distribution]:
     """Check/update inputs for 4D-Var routines.
 
@@ -190,6 +191,10 @@ def process_4dvar_inputs(
         discard_partial (bool, optional): Discard windows extending beyond final observation, defaults False.
         rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step,
             for weak-constraint 4D-Var
+        c_proj (Callable, optional): optional projection from control-space fields to model-space fields.
+            It must take and return a TensorDict with batch size (1, 1).
+            For strong-constraint 4D-Var, the background prior remains in control space.
+            Currently, this is only supported for single window strong-constraint 4D-Var.
     """
     is_weak = model_error_distribs is not None
     if state_time_axis is not None:
@@ -226,6 +231,11 @@ def process_4dvar_inputs(
         windows, idx_ranges = sliding_windows(
             state_time_axis, window_duration, window_shift=window_shift, discard_partial=discard_partial
         )
+        if c_proj is not None:
+            raise ValueError(
+                "projection of the initial state to the model space is"
+                " currently not supported for sliding-window 4D-Var"
+            )
     else:
         windows, idx_ranges = None, None
 
@@ -252,6 +262,11 @@ def process_4dvar_inputs(
         " da_tools.probability.distrubution"
         assert isinstance(model_error_distribs, DiagonalGaussian), "only diagonal Gaussian model error distributions"
         " are currently suported"
+        if c_proj is not None:
+            raise ValueError(
+                "projection of the initial state to the model space is"
+                " currently not supported for weak-constraint 4D-Var"
+            )
 
         x_init = process_wc4dvar_init(
             x_init, m_dyn, background_prior, observations, state_time_axis=state_time_axis, rollout_init=rollout_init
@@ -331,6 +346,7 @@ def sliding_window_4dvar(
     optimizer_pars: dict = None,
     n_steps: int = 10,
     verbose=0,
+    c_proj: Callable = None,
     **kwargs,
 ) -> ListOfStates:
     """Weak- or strong- constraint 4D-Var for overlapping windows of observations.
@@ -358,6 +374,8 @@ def sliding_window_4dvar(
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
         n_steps (int): the number of optimization steps
         verbose (bool): if True, print loss at each iteration. default is False
+        c_proj (Callable, optional): kept for API compatibility and forwarded to input checks.
+            Sliding-window mode currently does not support c_proj and raises an assertion if provided.
 
     Returns:
         ListOfStates: initial state for each assimilation window
@@ -384,6 +402,7 @@ def sliding_window_4dvar(
         window_duration=window_duration,
         window_shift=window_shift,
         discard_partial=discard_partial,
+        c_proj=c_proj,
     )
     device = x_init.device
     dt = (state_time_axis[-1] - state_time_axis[0]) / len(state_time_axis)  # mean time step
