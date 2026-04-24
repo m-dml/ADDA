@@ -49,7 +49,15 @@ class SC4DVarLoss(_Loss):
                 The background prior is evaluated in control space before this projection.
         """
         super().__init__()
-        self.m_dyn, self.observations, self.obs_op, self.dynamic_inputs, self.static_inputs, self.background_prior, self.c_proj = (
+        (
+            self.m_dyn,
+            self.observations,
+            self.obs_op,
+            self.dynamic_inputs,
+            self.static_inputs,
+            self.background_prior,
+            self.c_proj,
+        ) = (
             m_dyn,
             observations,
             obs_op,
@@ -73,7 +81,7 @@ class SC4DVarLoss(_Loss):
         """
         self.x0.fields = fields
         logp = 0 if self.background_prior is None else self.background_prior.log_prob(self.x0.fields).squeeze(1)
-       # logp now has only a single singleton batch dimension
+        # logp now has only a single singleton batch dimension
         if self.c_proj is not None:
             projected_fields = self.c_proj(self.x0.fields)
             self.x0.fields = projected_fields

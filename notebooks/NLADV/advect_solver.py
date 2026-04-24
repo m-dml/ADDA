@@ -4,6 +4,7 @@ from NLADV.time_stepping import TimeIntegrator
 
 class NonlinAdv1D(torch.nn.Module):
     """1D nonlinear advection solver using spectral methods and a user-specified time integrator.
+
     Source Materials:
     https://github.com/Ceyron/exponax
     https://doi.org/10.1006/jcph.2002.6995
