@@ -29,6 +29,7 @@ class SC4DVarLoss(_Loss):
         background_prior: Distribution = None,
         normalize: bool = False,
         state_time_axis: Tensor = None,
+        c_proj: Callable = None,
     ):
         """Initialize loss.
 
@@ -43,15 +44,27 @@ class SC4DVarLoss(_Loss):
             background_prior (StateDistribution): prior distribution on initial state. Defaults to None.
             normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
             state_time_axis (Tensor): time axis of simulated system states
+            c_proj (Callable): optional projection from control-space fields to model-space fields.
+                It must take and return a TensorDict with batch size (1, 1).
+                The background prior is evaluated in control space before this projection.
         """
         super().__init__()
-        self.m_dyn, self.observations, self.obs_op, self.dynamic_inputs, self.static_inputs, self.background_prior = (
+        (
+            self.m_dyn,
+            self.observations,
+            self.obs_op,
+            self.dynamic_inputs,
+            self.static_inputs,
+            self.background_prior,
+            self.c_proj,
+        ) = (
             m_dyn,
             observations,
             obs_op,
             dynamic_inputs,
             static_inputs,
             background_prior,
+            c_proj,
         )
         self.x0 = State(TensorDict(batch_size=(1, 1)), time_axis=obs_op.time_axis[0:1])
         self.normalize = normalize
@@ -67,9 +80,13 @@ class SC4DVarLoss(_Loss):
             Tensor: loss value, summed over fields and all dimensions, and averaged over the batch
         """
         self.x0.fields = fields
-        x_all = rollout(self.m_dyn, self.state_time_axis, self.x0, self.dynamic_inputs, self.static_inputs)
         logp = 0 if self.background_prior is None else self.background_prior.log_prob(self.x0.fields).squeeze(1)
         # logp now has only a single singleton batch dimension
+        if self.c_proj is not None:
+            projected_fields = self.c_proj(self.x0.fields)
+            self.x0.fields = projected_fields
+
+        x_all = rollout(self.m_dyn, self.state_time_axis, self.x0, self.dynamic_inputs, self.static_inputs)
 
         logp = logp + self.obs_op.log_prob(x_all, self.observations).reshape(
             1,
@@ -97,6 +114,7 @@ def sc4dvar_single_window(
     verbose: bool = False,
     loss_list: list = None,
     check_inputs: bool = True,
+    c_proj: Callable = None,
 ) -> State:
     """Strong-constraint 4D-Var for a single window of observations.
 
@@ -117,6 +135,9 @@ def sc4dvar_single_window(
         verbose (bool): if True, print loss at each iteration. default is False
         loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place.
         check_inputs: if False, input checking is skipped
+        c_proj (Callable): optional projection from control-space fields to model-space fields.
+            It must take and return a TensorDict with batch size (1, 1).
+            The background_prior is evaluated in control space before this projection.
 
     Returns:
         x0 (State): optimized initial state
@@ -131,6 +152,7 @@ def sc4dvar_single_window(
             background_prior=background_prior,
             observations=observations,
             state_time_axis=state_time_axis,
+            c_proj=c_proj,
         )
 
     loss = SC4DVarLoss(
@@ -142,6 +164,7 @@ def sc4dvar_single_window(
         background_prior=background_prior,
         normalize=normalize,
         state_time_axis=state_time_axis,
+        c_proj=c_proj,
     )  # instantiate loss
 
     fields = optimize(
