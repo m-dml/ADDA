@@ -195,7 +195,6 @@ def process_4dvar_inputs(
             It must take and return a TensorDict with batch size (1, 1).
             For strong-constraint 4D-Var, the background prior remains in control space.
             Currently, this is only supported for single window strong-constraint 4D-Var.
-
     """
     is_weak = model_error_distribs is not None
     if state_time_axis is not None:
@@ -234,7 +233,8 @@ def process_4dvar_inputs(
         )
         if c_proj is not None:
             raise ValueError(
-                "projection of the initial state to the model space is currently not supported for multi-window 4D-Var"
+                "projection of the initial state to the model space is"
+                " currently not supported for multi-window 4D-Var"
             )
     else:
         windows, idx_ranges = None, None
