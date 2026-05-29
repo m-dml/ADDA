@@ -87,9 +87,9 @@ def weighted_sse(x: TensorDict, mu: TensorDict, sigma: TensorDict = None) -> Ten
     for k, v in z.items():
         dims = tuple(range(nbatchdims, v.ndim))
         if wsse is None:
-            wsse = zsq[k].sum(dim=dims)
+            wsse = zsq[k].sum(dim=dims) if dims else zsq[k]
         else:
-            wsse += zsq[k].sum(dim=dims)
+            wsse += zsq[k].sum(dim=dims) if dims else zsq[k]
     return wsse
 
 
