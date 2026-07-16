@@ -13,7 +13,7 @@ class Distribution(ABC):
 
     @abstractmethod
     def log_prob(self, x: TensorDict) -> float:
-        """Compute log probability of state. This sums over the batch and time axes.
+        """Compute log probability of state, summing over all non-batch axes.
 
         Args:
             x (State): input state
