@@ -10,6 +10,7 @@ pytest
 pytest-cov
 torchmetrics
 torchvision
+jax
 gitpython
 black
 h5py

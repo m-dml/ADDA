@@ -49,6 +49,7 @@ class State(ABC):
             self.shape[k] = v.shape
 
     def n_fields(self):
+        """Returns the number of fields in the 'fields' attribute of this State object."""
         return len(self.fields.keys())
 
     def restrict_time_domain(self, tmin, tmax):
@@ -115,6 +116,7 @@ class State(ABC):
         return State(self.fields.to(*args, **kwargs), self.time_axis)
 
     def requires_grad_(self, requires_grad=True):
+        """Returns a copy of the State object in which the chosen grad required is applied to all attributes."""
         return State(self.fields.requires_grad_(requires_grad), self.time_axis.requires_grad_(requires_grad))
 
     def fill_(self, val: Union[float, Dict]):
@@ -301,6 +303,7 @@ class State(ABC):
             return State(tensordict.cat([self.fields, other.fields], dim), torch.cat([self.time_axis, other.time_axis]))
 
     def __repr__(self) -> str:
+        """Defines how to print a State object."""
         string_fields = indent(f"Fields: {self.fields}", 4 * " ")
         string_time_axis = indent(f"Time axis: {self.time_axis}", 4 * " ")
         return f"{type(self).__name__}(\n{string_fields}\n{string_time_axis})"

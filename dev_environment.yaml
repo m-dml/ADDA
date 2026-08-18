@@ -10,6 +10,7 @@ dependencies:
   - pip
   - pytorch-cuda=11.7
   - pytorch
+  - jax
   - pre-commit
   - black
   - isort
