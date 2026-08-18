@@ -16,6 +16,8 @@ from torch.optim.optimizer import Optimizer
 
 
 class WC4DVarLoss(_Loss):
+    """Base object for representing the weak-constraint 4D-Var loss function."""
+
     def __init__(
         self,
         m_dyn: Callable,

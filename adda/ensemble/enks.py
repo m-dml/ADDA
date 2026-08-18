@@ -76,34 +76,42 @@ class EnKS:
         return self.ensemble
 
     @staticmethod
-    def compute_kalman_gain(x, H, R, no_B=True, no_inverse=True):
+    def compute_kalman_gain(x, H, R):
+        """Computes the Kalman gain for the state x.
+
+        Args:
+            x (torch.Tensor): State over some domain on which the gain is defined, shape (n_members, lag, n_variables)
+            H (torch.Tensor): Observation matrix, shape (n_obs, n_variables)
+            R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs)
+        """
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
         n_members, lag, n_variables = x.shape
         xp_lag = x - x.mean(axis=0).reshape(lag, n_variables)  # (n_members, lag, n_variables)
         xp = xp_lag[:, -1].clone()  # (n_members, n_variables)
         xp_lag = xp_lag.flatten(1, 2)  # (n_members, lag*n_variables)
-        if no_B:  # B == x_T @ x
-            """
-            We want to compute (ignoring factor of n_members - 1):
-            1) HBHt = H @ Xt @ X @ Ht = (H @ Xt) @ (X @ Ht) = (X @ Ht).T @ (X @ Ht)
-            2) BHt = Xt @ (X @ Ht)
-            """
-
-            xHt = xp @ H.T  # (n_members, n_obs)
-            HBHt = xHt.T @ xHt / (n_members - 1)  # (n_obs, n_obs), same as EnKF
-        else:
-            B = xp.T @ xp  # (n_obs, n_obs), same as EnKF
-            HBHt = H @ B @ H.T
+        """
+        We want to compute (ignoring factor of n_members - 1):
+        1) HBHt = H @ Xt @ X @ Ht = (H @ Xt) @ (X @ Ht) = (X @ Ht).T @ (X @ Ht)
+        2) BHt = Xt @ (X @ Ht)
+        """
+        xHt = xp @ H.T  # (n_members, n_obs)
+        HBHt = xHt.T @ xHt / (n_members - 1)  # (n_obs, n_obs)
 
         M = HBHt + R  # (n_obs, n_obs)
-        if no_inverse:
-            BHt = xp_lag.T @ xHt / (n_members - 1)  # (lag*n_variables, n_obs)
-            K = torch.linalg.solve(M.T, BHt.T).T
-        else:
-            K = B @ H.T @ torch.linalg.inv(M)
+        BHt = xp_lag.T @ xHt / (n_members - 1)  # (lag*n_variables, n_obs)
+        K = torch.linalg.solve(M.T, BHt.T).T
         return K
 
     def compute_kalman_gain_no_linearization(self, x, HXt, R, yhat_ensemble_members):
+        """Estimates the Kalman gain for the state x without a linearized observation operator H.
+
+        Args:
+            x (torch.Tensor): State over some domain on which the gain is defined, shape (n_members, lag, n_variables)
+            HXt (torch.Tensor): Nonlinear approximation of the linear observation,
+                using the method of R.N. Bannister 2017 RMetS
+            R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs),
+                or its diagonal coefficients, shape (n_obs)
+        """
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
         if len(R.shape) == 1:
             R = torch.diag(R)
@@ -148,7 +156,7 @@ class EnKS:
         # Compute Kalman gain using the provided function
         next_lag = min(self.lag, self.ensemble.fields[self.key].shape[1])  # shorter lag for first few time steps
         X_lag = self.ensemble.fields[self.key][:, -next_lag:, :]  # Shape: (n_members, current_lag, n_variables)
-        K = self.compute_kalman_gain(X_lag, H, R, no_B=True, no_inverse=True)  # Shape: (current_lag*n_variables, n_obs)
+        K = self.compute_kalman_gain(X_lag, H, R)  # Shape: (current_lag*n_variables, n_obs)
 
         # Construct the observation noise matrix (computes a Cholesky decomp, so it might be inefficient)
         obs_noise_matrix = torch.distributions.multivariate_normal.MultivariateNormal(torch.zeros(n_obs), R).sample(
