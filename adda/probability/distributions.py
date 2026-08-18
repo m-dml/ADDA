@@ -45,11 +45,20 @@ class Gaussian(Distribution):
     Mu/Sigma are tensordicts, with optional batch dimensions.
 
     Args:
-        mu (TensorDict): mean of distribution per each system variable
+        mu (TensorDict): mean of distribution for each system variable
         sigma (TensorDict): covariance matrix for each pair of variables
     """
 
     def __init__(self, mu: TensorDict, sigma: TensorDict):
+        """Initialize a Gaussian object. This function is not implemented since Gaussian is an abstract class, but it is
+        defined for the classes inheriting from Gaussian.
+
+        Args:
+            mu (Tensordict): mean of distribution for each system variable
+            sigma (TensorDict): covariance matrix for each pair of variables.
+                Depending on the covariance structure, this could be represented more simply,
+                e.g. as sets of diagonal coefficient for diagonal covariance structures.
+        """
         raise NotImplementedError
 
     def log_prob(self, x: TensorDict, normalized: bool = False) -> Tensor:
@@ -75,6 +84,7 @@ class Gaussian(Distribution):
         return self.mu
 
     def __repr__(self) -> str:
+        """Defines out to print a Distribution object."""
         raise NotImplementedError
 
     def __getitem__(self, key):
@@ -92,6 +102,12 @@ class DiagonalGaussian(Gaussian):
     """
 
     def __init__(self, mu: TensorDict, sigma: TensorDict):
+        """Initialize a DiagonalGaussian.
+
+        Args:
+            mu (Tensordict): mean of distribution for each system variable
+            sigma (TensorDict): diagonal covariance coefficients
+        """
         self.mu, self.sigma = as_TensorDict(mu), as_TensorDict(sigma)
         assert same_shape(self.mu, self.sigma), "mu/sigma mismatch"
 
@@ -131,6 +147,7 @@ class DiagonalGaussian(Gaussian):
         return DiagonalGaussian(self.mu[key], self.sigma[key])
 
     def __repr__(self) -> str:
+        """Defines how to print a DiagonalDistribution object."""
         string_mu = indent(f"mu: {self.mu}", 4 * " ")
         string_sigma = indent(f"sigma: {self.sigma}", 4 * " ")
         return f"{type(self).__name__}(\n{string_mu}\n{string_sigma})"
