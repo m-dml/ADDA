@@ -27,7 +27,7 @@ def isnumber(x):
 
 
 def impose_batch_size(x: TensorDict, size: torch.Size) -> TensorDict:
-    """Assign a batch_size to a TensorDict. Throw an error if the TensorDict has more dimensions the the desired
+    """Assign a batch_size to a TensorDict. Throw an error if the TensorDict has more dimensions than the desired
     batch_size.
 
     Args:

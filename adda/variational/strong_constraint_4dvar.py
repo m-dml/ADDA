@@ -41,7 +41,7 @@ class SC4DVarLoss(_Loss):
             obs_op (ObservationOperator): observation operator used to map between system states and observations
             dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
             static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
-            background_prior (StateDistribution): prior distribution on initial state. Defaults to None.
+            background_prior (Distribution): prior distribution on initial state. Defaults to None.
             normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
             state_time_axis (Tensor): time axis of simulated system states
             c_proj (Callable): optional projection from control-space fields to model-space fields.
@@ -127,7 +127,7 @@ def sc4dvar_single_window(
         state_time_axis (float, optional): the time axis for the state predictions during optimization.
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
-        background_prior (StateDistribution): prior distribution on initial state
+        background_prior (Distribution): prior distribution on initial state
         normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
         optimizer_class: class of a pytorch optimizer, default is LBFGS
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
@@ -195,7 +195,7 @@ def sc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
           Should have leading batch, then time dimension of length 1
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
-        background_prior (StateDistribution, optional): background prior for first window. Defaults to None.
+        background_prior (Distribution, optional): background prior for first window. Defaults to None.
         optimizer_class: class of a pytorch optimizer, default is LBFGS
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
         n_steps (int): the number of optimization steps

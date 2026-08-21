@@ -210,7 +210,7 @@ def wc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
             If unspecified, uses the time axis of x_init if possible, otherwise the time axis of obs_op.
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
-        background_prior (StateDistribution, optional): background prior for first window. Defaults to None.
+        background_prior (Distribution, optional): background prior for first window. Defaults to None.
         optimizer_class: class of a pytorch optimizer, default is LBFGS
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
         n_steps (int): the number of optimization steps
