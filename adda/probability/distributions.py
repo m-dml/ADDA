@@ -1,8 +1,10 @@
 from abc import ABC, abstractmethod
 from textwrap import indent
+from typing import List
 
+import torch
 from adda.system.state import State
-from adda.util.data import as_TensorDict
+from adda.util.data import as_TensorDict, impose_batch_size
 from adda.util.state_space import same_shape, weighted_sse
 from tensordict import TensorDict
 from torch import randn_like, Tensor
@@ -134,3 +136,23 @@ class DiagonalGaussian(Gaussian):
         string_mu = indent(f"mu: {self.mu}", 4 * " ")
         string_sigma = indent(f"sigma: {self.sigma}", 4 * " ")
         return f"{type(self).__name__}(\n{string_mu}\n{string_sigma})"
+
+
+def impose_batch_sizes(distrib: Distribution, size: torch.Size, attrs: List) -> Distribution:
+    """Assign a batch size to TensorDict attributes of an input Distribution object. Throw an error if one TensorDict
+    has more dimensions than the desired batch_size.
+
+    Args:
+        distrib (Distribution): input
+        size (torch.Size): desired batch_size
+        attrs (List): list of names for the attributes on which to impose the batch sizes.
+
+    Returns:
+        Distribution: updated input
+    """
+    assert isinstance(distrib, Distribution), "input must be of type da_tools.probability.Distribution"
+    for attr in attrs:
+        if hasattr(distrib, attr):
+            x = getattr(distrib, attr)
+            setattr(distrib, attr, impose_batch_size(x, size))
+    return distrib
