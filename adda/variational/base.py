@@ -5,8 +5,7 @@ from typing import Callable, List, Tuple, Type, Union
 import torch
 from adda.observation.data import ObservationSet
 from adda.observation.operators import ObservationOperator
-from adda.probability.distributions import DiagonalGaussian, Distribution
-from adda.util.data import impose_batch_size
+from adda.probability.distributions import DiagonalGaussian, Distribution, impose_batch_sizes
 from adda.util.initialization import naive_initialization
 from adda.util.state_space import rollout, same_shape
 from adda.util.typing import ListOfStates, State
@@ -181,7 +180,7 @@ def process_4dvar_inputs(
             constraint.
         background_prior (Distribution): prior distribution in initial state
         observations (ObservationSet): observations data to be assimilated
-        model_error_distribs (StateDistribution): distributions of model errors at
+        model_error_distribs (Distribution): distributions of model errors at
           each time step. Must have length 1 on batch axis.
         state_time_axis (Tensor, optional): The time axis on which the assimilated state should be defined.
             If unspecified, uses the time axis of x_init if possible, otherwise the time axis of obs_op.
@@ -240,12 +239,7 @@ def process_4dvar_inputs(
         windows, idx_ranges = None, None
 
     if background_prior is not None:
-        assert isinstance(background_prior, Distribution), "background_prior must be of type"
-        " adda.probability.distrubution"
-        assert isinstance(background_prior, DiagonalGaussian), "only diagonal Gaussian background priors"
-        " are currently suported"
-        background_prior.mu = impose_batch_size(background_prior.mu, (1, 1))
-        background_prior.sigma = impose_batch_size(background_prior.sigma, (1, 1))
+        background_prior = impose_batch_sizes(background_prior, (1, 1), ["mu", "sigma"])
 
     if x_init is not None:
         assert x_init.fields.shape[0] == 1, "batching is not supported for classical 4D-Var"
@@ -258,10 +252,7 @@ def process_4dvar_inputs(
         x_init = State(background_prior.mean, time_axis=state_time_axis[:1])
 
     if is_weak:
-        assert isinstance(model_error_distribs, Distribution), "model_error_distribs must be of type"
-        " da_tools.probability.distrubution"
-        assert isinstance(model_error_distribs, DiagonalGaussian), "only diagonal Gaussian model error distributions"
-        " are currently suported"
+        model_error_distribs = impose_batch_sizes(model_error_distribs, (1, T - 1), ["mu", "sigma"])
         if c_proj is not None:
             raise ValueError(
                 "projection of the initial state to the model space is"
@@ -271,11 +262,10 @@ def process_4dvar_inputs(
         x_init = process_wc4dvar_init(
             x_init, m_dyn, background_prior, observations, state_time_axis=state_time_axis, rollout_init=rollout_init
         )
-        model_error_distribs.mu = impose_batch_size(model_error_distribs.mu, (1, T - 1))
-        model_error_distribs.sigma = impose_batch_size(model_error_distribs.sigma, (1, T - 1))
-        assert same_shape(
-            x_init.fields[:, 1:], model_error_distribs.mu
-        ), "dimension mismatch between state sequence and model error prior"
+        if hasattr(model_error_distribs, "mu"):
+            assert same_shape(
+                x_init.fields[:, 1:], model_error_distribs.mu
+            ), "dimension mismatch between state sequence and model error prior"
     x_init = x_init.detach().clone()  # might need to change this if we're differentiating through the 4D-Var operations
     x_init.fields.requires_grad_(True)
 
@@ -367,7 +357,7 @@ def sliding_window_4dvar(
           Uses prior mean if None. Should have leading batch, then time dimension (of length 1 for strong-constraint).
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
-        background_prior (StateDistribution, optional): background prior for first window. Defaults to None.
+        background_prior (Distribution, optional): background prior for first window. Defaults to None.
         covariance_factors (Union[float, int, list]): factors of the covariance matrix
           for all prior terms after the first window
         optimizer_class: class of a pytorch optimizer, default is LBFGS
