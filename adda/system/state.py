@@ -216,6 +216,7 @@ class State(ABC):
                 len(self.fields[key].shape) >= 4
             ), "Each field must have at least 2 dimensions so that batch and time can"
             " be considered as batch dimensions in the multiplication."
+
         new_fields = TensorDict()
         if isinstance(other, State):
             assert (

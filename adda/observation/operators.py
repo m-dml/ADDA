@@ -250,6 +250,10 @@ class MaskedIidGaussianObsOp(ObservationOperator):
     """
 
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
+        for key in mask.fields.keys():
+            assert (
+                mask.fields[key].dtype == torch.bool
+            ), f"Mask values must be boolean, got {mask.fields[key]} for field {key}"
         self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
 
     def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:

@@ -6,6 +6,7 @@ setuptools_scm
 torch-tb-profiler
 pytorch-lightning
 tensordict
+pykalman
 pytest
 pytest-cov
 torchmetrics
