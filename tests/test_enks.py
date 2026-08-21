@@ -158,7 +158,7 @@ class TestEnKS:
         initial_ensemble = enks_obj.ensemble.fields["x"].clone()
 
         # Perform forecast step
-        enks_obj.forecast_step(linear_dynamics, setup["dt"], None, None)
+        enks_obj.forecast_step(linear_dynamics, setup["dt"], 1, None, None)
 
         # Check that ensemble has evolved
         final_ensemble = enks_obj.ensemble.fields["x"]
@@ -338,7 +338,6 @@ class TestEnKSIntegration:
 
         true_ts = State(TensorDict(x=true_values, batch_size=(1, n_steps)), time_axis=time_axis)
 
-        # Use the same parameters as in your notebook
         noise_amplitude = 1.0  # observation noise s.d.
         p_obs = 0.25  # 75% of the variables are masked (25% observed)
 
