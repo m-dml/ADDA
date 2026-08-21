@@ -153,7 +153,7 @@ class TestEnKF:
         initial_ensemble = enkf_obj.ensemble.fields["x"].clone()
 
         # Perform forecast step
-        enkf_obj.forecast_step(linear_dynamics, setup["dt"], None, None)
+        enkf_obj.forecast_step(linear_dynamics, setup["dt"], 1, None, None)
 
         # Check that ensemble has evolved
         final_ensemble = enkf_obj.ensemble.fields["x"]

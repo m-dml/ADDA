@@ -364,10 +364,11 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             H_t = torch.zeros(0, n_variables, dtype=torch.float32)
         else:
             H_t = torch.sparse_coo_tensor(
-                torch.stack((torch.arange(n_obs_t), observed_indices)),
+                torch.stack((torch.arange(n_obs_t).to(observed_indices.device), observed_indices)),
                 torch.ones(n_obs_t),
                 (n_obs_t, n_variables),
                 is_coalesced=True,
+                device=observed_indices.device,
             )
 
         return H_t
