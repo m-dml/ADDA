@@ -55,8 +55,7 @@ class EnKS:
             noise_perturbations = torch.normal(mean=0.0, std=self.initial_ensemble_std, size=noise_shape)
         elif isinstance(self.initial_ensemble_std, torch.Tensor):
             self.initial_ensemble_std = self.initial_ensemble_std.reshape(*initial_tensor.shape).unsqueeze(0)
-            self.initial_ensemble_std = self.initial_ensemble_std.expand(self.n_members, *initial_tensor.shape)
-            # assert self.initial_ensemble_std.shape == initial_tensor.shape, "Invalid shape for initial_ensemble_std"
+            self.initial_ensemble_std = self.initial_ensemble_std.expand(self.n_members, *initial_tensor.shape).clone()
             std = self.initial_ensemble_std  # .unsqueeze(0).expand(*noise_shape)
             noise_perturbations = torch.normal(mean=torch.zeros(*noise_shape), std=std)  # , size=noise_shape)
         else:
@@ -66,7 +65,7 @@ class EnKS:
         # initial_tensor shape: (time_steps, n_variables)
         # noise_perturbations shape: (n_members, time_steps, n_variables)
         # Result shape: (n_members, time_steps, n_variables)
-        ensemble_tensor = initial_tensor.unsqueeze(0) + noise_perturbations
+        ensemble_tensor = initial_tensor.unsqueeze(0) + noise_perturbations.to(initial_tensor.device)
 
         ensemble_fields = TensorDict(
             x=ensemble_tensor,
@@ -126,7 +125,7 @@ class EnKS:
         K = torch.linalg.solve(M.T, BHt.T).T
         return K
 
-    def forecast_step(self, m_dyn, dt, dynamic_inputs=None, static_inputs=None):
+    def forecast_step(self, m_dyn, dt, t_idx, dynamic_inputs=None, static_inputs=None):
         """Forecast all ensemble members one time step forward using m_dyn.
 
         Args:
@@ -135,8 +134,20 @@ class EnKS:
             dynamic_inputs (State): Dynamic inputs for the model
             static_inputs (State): Static inputs for the model
         """
-        forecasted_state = m_dyn(self.ensemble[:, -1:], dt, dynamic_inputs, static_inputs)
-        self.ensemble = self.ensemble.cat(forecasted_state, 1)
+        forecasted_state = m_dyn(self.ensemble[:, t_idx - 1 : t_idx], dt, dynamic_inputs, static_inputs)
+        if len(self.ensemble.time_axis) > t_idx:
+            self.ensemble.fields[self.key][:, t_idx : t_idx + 1] = forecasted_state.fields[
+                self.key
+            ]  # fill appropriate value
+        elif len(self.ensemble.time_axis) == t_idx:
+            self.ensemble = self.ensemble.cat(
+                forecasted_state, 1
+            )  # concatenate the forecasted state to the current ensemble
+        else:
+            raise RuntimeError(
+                f"Attempting to perform a forecast on time step {t_idx}"
+                "when self.ensemble has only {len(self.ensemble.time_axis)} time steps"
+            )
 
     def analysis_step(self, H, obs_data, obs_op, R, time_step_idx):
         """Perform the analysis (update) step using observations.
@@ -150,25 +161,32 @@ class EnKS:
         """
         n_obs = H.shape[0]
         assert n_obs > 0, "attempting to perform an analysis with no observations, which is not possible"
-        assert isinstance(obs_data, torch.Tensor), "obs_data argument must be a Tensor"
-        assert isinstance(R, torch.Tensor) and R.shape == (n_obs, n_obs), "R must be a Tensor of size (n_obs, n_obs)"
+        assert isinstance(obs_data, torch.Tensor), f"obs_data argument must be a Tensor but got {obs_data}"
+        assert isinstance(R, torch.Tensor) and R.shape == (
+            n_obs,
+            n_obs,
+        ), f"R must be a Tensor of size (n_obs, n_obs) but got {R} with n_obs={n_obs}"
 
         # Compute Kalman gain using the provided function
-        next_lag = min(self.lag, self.ensemble.fields[self.key].shape[1])  # shorter lag for first few time steps
-        X_lag = self.ensemble.fields[self.key][:, -next_lag:, :]  # Shape: (n_members, current_lag, n_variables)
+        next_lag = min(self.lag, time_step_idx + 1)  # shorter lag for first few time steps
+        X_lag = self.ensemble.fields[self.key][
+            :, time_step_idx - next_lag + 1 : time_step_idx + 1, :
+        ]  # Shape: (n_members, current_lag, n_variables)
         K = self.compute_kalman_gain(X_lag, H, R)  # Shape: (current_lag*n_variables, n_obs)
 
         # Construct the observation noise matrix (computes a Cholesky decomp, so it might be inefficient)
-        obs_noise_matrix = torch.distributions.multivariate_normal.MultivariateNormal(torch.zeros(n_obs), R).sample(
-            (self.n_members,)
-        )
+        obs_noise_matrix = torch.distributions.multivariate_normal.MultivariateNormal(
+            torch.zeros(n_obs, device=R.device), R
+        ).sample((self.n_members,))
 
         # Broadcast observations and add noise for all ensemble members
         y_pert_matrix = obs_data.unsqueeze(0) + obs_noise_matrix  # Shape: (n_members, n_obs)
         # Compute innovations for all ensemble members at once
         # H @ X.T gives observation predictions for all members: (n_obs, n_members)
         # We need (n_members, n_obs), so we use X @ H.T
-        yhat_ensemble_members = obs_op.conditional_mean(self.ensemble[:, -1:], time_step_idx, time_step_idx + 1)
+        yhat_ensemble_members = obs_op.conditional_mean(
+            self.ensemble[:, time_step_idx : time_step_idx + 1], time_step_idx, time_step_idx + 1
+        )
         yhat_ensemble_members = yhat_ensemble_members[self.key].reshape(
             (self.n_members, n_obs)
         )  # Shape: (n_members, n_obs)
@@ -182,7 +200,7 @@ class EnKS:
             updated_ensemble[:, -1] = updated_mean + self.inflation * updated_anomalies
 
         # Update the last time step of the ensemble with updated_ensemble
-        self.ensemble.fields[self.key][:, -self.lag :, :] = updated_ensemble
+        self.ensemble.fields[self.key][:, time_step_idx - next_lag + 1 : time_step_idx + 1] = updated_ensemble
 
         # Return updated ensemble as tensor for compatibility
         return updated_ensemble  # Shape: (n_members, current_lag, n_variables)
@@ -201,15 +219,20 @@ class EnKS:
 
         n_obs = obs_data.shape[0]
         assert n_obs > 0, "attempting to perform an analysis with no observations, which is not possible"
-        assert isinstance(obs_data, torch.Tensor), "obs_data argument must be a Tensor"
-        assert isinstance(R, torch.Tensor) and R.shape == (n_obs, n_obs), "R must be a Tensor of size (n_obs, n_obs)"
+        assert isinstance(obs_data, torch.Tensor), f"obs_data argument must be a Tensor but got {obs_data}"
+        assert isinstance(R, torch.Tensor) and R.shape == (
+            n_obs,
+            n_obs,
+        ), f"R must be a Tensor of size (n_obs, n_obs) but got {R} with n_obs={n_obs}"
 
         # Convert ensemble State object to matrix form
-        X = self.ensemble[:, -1:]  # Last state in the ensemble
+        X = self.ensemble[:, time_step_idx : time_step_idx + 1]  # Last state in the ensemble
 
         # Compute Kalman gain using the provided function
-        next_lag = min(self.lag, self.ensemble.fields[self.key].shape[1])  # shorter lag for first few time steps
-        X_lag = self.ensemble.fields[self.key][:, -next_lag:, :]  # Shape: (n_members, current_lag, n_variables)
+        next_lag = min(self.lag, time_step_idx + 1)  # shorter lag for first few time steps
+        X_lag = self.ensemble.fields[self.key][
+            :, time_step_idx - next_lag + 1 : time_step_idx + 1, :
+        ]  # Shape: (n_members, current_lag, n_variables)
         ensemble_mean = X.mean_on_batch_axis()
         yhat_ensemble_mean = obs_op.conditional_mean(ensemble_mean, time_step_idx, time_step_idx + 1)
         yhat_ensemble_mean = yhat_ensemble_mean[self.key].reshape((1, n_obs))  # Shape: (1, n_obs)
@@ -242,7 +265,7 @@ class EnKS:
             updated_ensemble[:, -1] = updated_mean + self.inflation * updated_anomalies
 
         # Update the last time step of the ensemble with updated_ensemble
-        self.ensemble.fields[self.key][:, -self.lag :, :] = updated_ensemble
+        self.ensemble.fields[self.key][:, time_step_idx - next_lag + 1 : time_step_idx + 1] = updated_ensemble
 
         # Return updated ensemble as tensor for compatibility
         return updated_ensemble  # Shape: (n_members, current_lag, n_variables)
@@ -275,7 +298,18 @@ class EnKS:
         if x_init is None:
             raise ValueError("x_init must be provided to initialize the ensemble")
 
-        self.initialize_ensemble(x_init)
+        initial_ensemble = self.initialize_ensemble(x_init)
+        self.ensemble = State(
+            TensorDict(
+                {
+                    self.key: torch.zeros_like(initial_ensemble.fields[self.key]).expand(
+                        -1, len(observations.state.time_axis), -1
+                    )
+                }
+            ).clone(),
+            observations.state.time_axis,
+        )
+        self.ensemble.fields[self.key][:, 0:1] = initial_ensemble.fields[self.key]
 
         # Get time step from observation operator - throw error if insufficient time steps
         if len(observations.state.time_axis) < 2:
@@ -297,7 +331,7 @@ class EnKS:
         for t_idx in range(1, len(observations.state.time_axis)):
             dt = observations.state.time_axis[t_idx] - observations.state.time_axis[t_idx - 1]
             di = dynamic_inputs[:, t_idx - 1 : t_idx] if dynamic_inputs is not None else None
-            self.forecast_step(m_dyn, dt, di, static_inputs)
+            self.forecast_step(m_dyn, dt, t_idx, di, static_inputs)
 
             if hasattr(obs_op, "mask"):
                 # Get the mask for this time step to identify observed variables
