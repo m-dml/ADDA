@@ -19,7 +19,7 @@ def setup_task(
     nb_steps=1000,
     nb_steps_burnt=400,
     noise_amplitude={"x": 1, "y": 0.1},
-    p_obs={"x": 0.25, "y": 0.1},
+    p_obs={"x": 0.25, "y": 0.2},
 ):
     groundtruth = generate_groundtruth(f, K, J, time_step, nb_steps, nb_steps_burnt=nb_steps_burnt)
     groundtruth, obs_op, observations = random_sparse_noisy_obs(groundtruth, noise_amplitude, p_obs)
