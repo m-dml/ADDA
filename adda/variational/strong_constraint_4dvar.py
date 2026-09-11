@@ -116,7 +116,14 @@ def sc4dvar_single_window(
     check_inputs: bool = True,
     c_proj: Callable = None,
 ) -> State:
-    """Strong-constraint 4D-Var for a single window of observations.
+    """Strong-constraint 4D-Var for a single window of observations. See e.g. equation (30) from [1] and equation (10)
+    from [2] for reference.
+
+    [1] Carrassi, Alberto, et al. "Data assimilation in the geosciences: An overview
+        of methods, issues, and perspectives." Wiley Interdisciplinary Reviews: Climate Change 9.5 (2018): e535.
+    [2] Frion, Anthony, et al. "ADDA: a Modular Framework for Representing,
+        Simulating and Assimilating Dynamics with End-to-end Differentiability."
+        arXiv preprint arXiv:2608.23297 (2026).
 
     Args:
         m_dyn: time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
