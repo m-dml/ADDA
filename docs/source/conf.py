@@ -28,9 +28,9 @@ extensions = [
     "sphinx.ext.autodoc.typehints",
     "sphinx.ext.viewcode",
     "sphinx.ext.extlinks",
-    "sphinx.ext.intersphinx",
+    # "sphinx.ext.intersphinx",
     "sphinx.ext.mathjax",
-    "seed_intersphinx_mapping",
+    # "seed_intersphinx_mapping",
     "sphinx_typo3_theme",
 ]
 
@@ -62,9 +62,9 @@ autodoc_inherit_docstrings = False
 html_theme = "sphinx_typo3_theme"
 
 # -- Intersphinx options
-intersphinx_mapping = {
-    "torch": ("https://pytorch.org/docs/stable/", None),
-}
+# intersphinx_mapping = {
+#    "torch": ("https://pytorch.org/docs/stable/", None),
+# }
 
 html_logo = "images/m-dml_logo_banner_cropped.png"
 html_favicon = "images/m-dml_logo_dark.png"

@@ -22,4 +22,3 @@ git+https://codebase.helmholtz.cloud/m-dml/tridiag@main
 sphinx<7.0.0
 sphinx-autoapi
 sphinx-typo3-theme # sphinx theme
-seed-intersphinx-mapping
