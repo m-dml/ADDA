@@ -19,7 +19,7 @@ def rollout(
     Args:
         m_dyn (Callable): time stepping function with inputs x, dt, dynamic_inputs, static_inputs
         x0 (State): initial state, a tensor or tensordict, with a batch dimension
-        output_times (torch.Tensor): times relative to initialization to produce output. must be increasing.
+        output_times (torch.Tensor): times relative to initialization to produce output. Must be increasing.
                                     optionally includes 0.
         dynamic_inputs (State): extra inputs (e.g. BCs, forcing) for each instance of calling the time
                                     stepping function.
