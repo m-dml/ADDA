@@ -35,12 +35,12 @@ class WC4DVarLoss(_Loss):
         """Loss for weak-constraint 4D-Var.
 
         Args:
-            m_dyn (Callable): callable that computes advancement of the state by one time step
-            observations (ObservationSet): observations for each time step
-            obs_op (ObservationOperator): observation operators for each time step
-            dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
-            static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
-            model_error_distribs (Distribution): probability distributions of the model errors at each time step
+            m_dyn (Callable): callable that computes advancement of the state by one time step.
+            observations (ObservationSet): observations for each time step.
+            obs_op (ObservationOperator): observation operators for each time step.
+            dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance).
+            static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry).
+            model_error_distribs (Distribution): probability distributions of the model errors at each time step.
             alpha (float, optional): weighting factor for model error loss term. Defaults to 1.0.
             n_rollout_steps (int, optional): number of steps to rollout for the model error term. Defaults to 1.
             background_prior (Distribution, optional): prior on initial state. Defaults to None.
@@ -169,31 +169,31 @@ def wc4dvar_single_window(
         with neural schemes: a 1D vertical model case-study." EGUsphere 2026 (2026): 1-42.
 
     Args:
-        m_dyn: time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
-        observations (ObservationSet): The set of observations on which to compute the observation error.
-        obs_op (ObservationOperator): The observation operator used to compute the observation error.
+        m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs.
+        observations (ObservationSet): the set of observations on which to compute the observation error.
+        obs_op (ObservationOperator): the observation operator used to compute the observation error.
         model_error_distribs (Distribution): distributions of model errors at each time step.
             The time dimension must be of size (T-1) // n_rollout_steps with T the size of the state.
         x_init (State): first guess of state trajectory. Uses background prior mean if None. Should have a leading batch
           dimension, followed by a time dimension.
         state_time_axis (Tensor, optional): the time axis for the optimized x. Has to be regular.
-        dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
-        static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
+        dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance).
+        static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry).
         alpha (float, optional): weighting factor for model error loss term. Defaults to 1.0.
         n_rollout_steps (int, optional): number of steps to rollout for the model error term. Defaults to 1.
-        background_prior: prior distribution of the initial state, defaults to None.
+        background_prior (Distribution): prior distribution of the initial state, defaults to None.
         normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
-        state_time_axis (Tensor, optional): The time axis on which the assimilated state should be defined.
+        state_time_axis (Tensor, optional): the time axis on which the assimilated state should be defined.
             If unspecified, uses the time axis of x_init if possible, otherwise the time axis of obs_op.
-        optimizer: class of a pytorch optimizer
-        optimizer_pars: dictionary containing parameters for optimizer (learning rate etc.)
-        n_steps: int indicating the number of optimizer steps
-        verbose (bool): if True, print loss at each iteration. default is False
-        loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place.
-        check_inputs: if False, input checking is skipped
-        rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step
+        optimizer_class (Optimizer): class of a pytorch optimizer.
+        optimizer_pars (dict): dictionary containing parameters for optimizer (learning rate etc.).
+        n_steps (int): indicates the number of optimizer steps.
+        verbose (bool): if True, print loss at each iteration. Default is False.
+        loss_list (list, optional): has to be empty. If provided, the loss values are inserted in-place.
+        check_inputs (bool): if False, input checking is skipped.
+        rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step.
     Returns:
-        x0: optimized state trajectory. first dimension is batch, second is time.
+        x0 (State): optimized state trajectory. first dimension is batch, second is time.
     """
     if check_inputs:
         dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, model_error_distribs = process_4dvar_inputs(
@@ -268,7 +268,7 @@ def wc4dvar_sliding_window(*args, **kwargs) -> ListOfStates:
         dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
         static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
         background_prior (Distribution, optional): background prior for first window. Defaults to None.
-        optimizer_class: class of a pytorch optimizer, default is LBFGS
+        optimizer_class (Optimizer): class of a pytorch optimizer, default is LBFGS
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
         n_steps (int): the number of optimization steps
         verbose (bool): if True, print loss at each iteration. default is False

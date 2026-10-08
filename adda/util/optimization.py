@@ -15,6 +15,8 @@ def optimize(
     scheduler_class: Type[LRScheduler] = None,
     scheduler_pars: dict = None,
     n_steps: int = 10,
+    parameters: Union[Tensor, TensorDict] = None,
+    parameters_optimizer_pars: dict = {},
     verbose: bool = False,
     loss_list: list = None,
 ) -> Union[Tensor, TensorDict]:
@@ -28,22 +30,34 @@ def optimize(
         scheduler_class: class of pytorch learning rate scheduler
         scheduler_pars (dict): dict of scheduler parameters
         n_steps (int): number of optimizer steps
+        parameters (Union[Tensor, TensorDict]): initial estimate of tuned parameters
+        parameter_optimizer_pars (Dict): optimizer parameters related to the tuned parameters
         verbose (bool): if True, print loss at each iteration. default is False
-        loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place.
+        loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place
 
     Returns:
         x (Union[Tensor, TensorDict]): optimized inputs to f
+        parameters (Union[Tensor, TensorDict]): optimized parameters of f
     """
     if isinstance(x, TensorDict):
         inputs = [v for v in x.values() if isinstance(v, Tensor)]
     else:
-        assert isinstance(x, torch.Tensor)
+        assert isinstance(x, torch.Tensor), f"x must be a Tensor or TensorDict, got {type(x)}"
         inputs = [x]
+    if isinstance(parameters, TensorDict):
+        inputs_list = inputs + [p for p in parameters.values() if isinstance(p, Tensor)]
+        inputs = [
+            {"params": inputs},
+            {"params": [p for p in parameters.values() if isinstance(p, Tensor)], **parameters_optimizer_pars},
+        ]
+    elif isinstance(parameters, torch.Tensor):
+        inputs_list = inputs + [parameters]
+        inputs = [{"params": inputs}, {"params": parameters, **parameters_optimizer_pars}]
+    else:
+        assert parameters is None, f"parameters must be a Tensor or TensorDict, got {type(parameters)}"
+        inputs_list = inputs
 
-    optimizer = optimizer_class(
-        params=inputs,
-        **optimizer_pars,
-    )
+    optimizer = optimizer_class(params=inputs_list if parameters_optimizer_pars == {} else inputs, **optimizer_pars)
 
     if scheduler_class is not None:
         scheduler_pars = scheduler_pars or {}
@@ -61,7 +75,10 @@ def optimize(
 
             Returns: None
             """
-            loss = f(x)
+            if parameters is None:
+                loss = f(x)
+            else:
+                loss = f(x, parameters)
             if torch.is_grad_enabled():
                 optimizer.zero_grad()
             if loss.requires_grad:
@@ -79,8 +96,11 @@ def optimize(
                 if verbose:
                     print(f"iteration {i_opt}: lr = {param_group['lr']}")
 
-        for param in inputs:
+        for param in inputs_list:
             if torch.isnan(param).any():
                 raise ValueError("NaN encountered during optimization")
 
-    return x
+    if parameters is None:
+        return x
+    else:
+        return x, parameters
