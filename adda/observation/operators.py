@@ -78,6 +78,8 @@ class ObservationOperator(ABC):
 class IidGaussianObsOp(ObservationOperator):
     """Unmasked Identity Gaussian observation operator."""
 
+    _batch_attrs = ("sigma",)
+
     def __init__(self, sigma: State):
         """Args:
         sigma (State): variance per each variable
@@ -253,6 +255,8 @@ class MaskedIidGaussianObsOp(ObservationOperator):
         sample_points (bool): if true, uses a sparse data structure for the observations.
     """
 
+    _batch_attrs = ("mask", "sigma")
+
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
         for key in mask.fields.keys():
             assert (
@@ -402,6 +406,8 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
         sigma (State): variance per each variable. Should have the same time and spatial dimensions as mask.
         sample_points (bool): if true, uses a sparse data structure to sample observation data
     """
+
+    _batch_attrs = ("mask", "sigma")
 
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
         assert same_shape(mask.fields, sigma.fields), "mask/sigma shape mismatch"

@@ -36,7 +36,9 @@ class ObservationSet(ABC):
 
 class FullStateObservationSet(ObservationSet):
     """ObservationSet in which all variables are observed at all time points."""
-
+    
+    _batch_attrs = ("state",)
+    
     def __init__(self, state: State):
         """
         Args:
@@ -75,6 +77,8 @@ class FullStateObservationSet(ObservationSet):
 class MaskedStateObservationSet(ObservationSet):
     """ObservationSet in which only some variables are observed."""
 
+    _batch_attrs = ("state", "mask")
+    
     def __init__(self, state: State, mask: State, masked_value=torch.nan):
         """Args:
         state (State): State object containing observed values
