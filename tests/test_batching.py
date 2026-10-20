@@ -1,3 +1,4 @@
+import unittest
 from unittest import TestCase
 
 import torch
@@ -54,3 +55,6 @@ class TestBatching(TestCase):
     def test_split_rejects_object_without_batch_attrs(self):
         with self.assertRaises(TypeError):
             split(object(), 0)
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
