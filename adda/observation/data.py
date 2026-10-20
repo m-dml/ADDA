@@ -62,6 +62,15 @@ class FullStateObservationSet(ObservationSet):
         """
         return self.state.fields
 
+    @property
+    def time_axis(self):
+        """Returns the time axis of the observation set.
+
+        Returns:
+            Tensor: time axis
+        """
+        return self.state.time_axis
+
 
 class MaskedStateObservationSet(ObservationSet):
     """ObservationSet in which only some variables are observed."""
@@ -73,6 +82,7 @@ class MaskedStateObservationSet(ObservationSet):
         masked_value: The value to give to variables that are masked out. Defaults to torch.nan
         """
         assert same_shape(state.fields, mask.fields), "state/mask mismatch"
+        assert torch.equal(state.time_axis, mask.time_axis), "state/mask time axis mismatch"
         if masked_value is not None:
             for key in state.fields.keys():
                 if torch.is_floating_point(state.fields[key]):
@@ -115,6 +125,15 @@ class MaskedStateObservationSet(ObservationSet):
             TensorDict: observed values
         """
         return mask_state(self.state, self.mask)
+
+    @property
+    def time_axis(self):
+        """Returns the time axis of the observation set.
+
+        Returns:
+            Tensor: time axis
+        """
+        return self.state.time_axis
 
 
 class MultipleObservationSet(ObservationSet):

@@ -1,5 +1,4 @@
 import warnings
-from abc import ABC
 from textwrap import indent
 from typing import Dict, Union
 
@@ -11,7 +10,7 @@ from tensordict import TensorDict
 from torch import Tensor
 
 
-class State(ABC):
+class State:
     """Object representing a system state (trajectory).
 
     Its fields are a Tensordict with two shared (batch) dimensions: the batch dimension, followed by the time dimension.

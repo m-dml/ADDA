@@ -82,7 +82,11 @@ class IidGaussianObsOp(ObservationOperator):
         """Args:
         sigma (State): variance per each variable
         """
-        self.sigma, self.time_axis = sigma, sigma.time_axis
+        self.sigma = sigma
+    
+    @property
+    def time_axis(self) -> Tensor:
+        return self.sigma.time_axis
 
     def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> Tensor:
         """Compute log likelihood probability.
@@ -254,7 +258,13 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             assert (
                 mask.fields[key].dtype == torch.bool
             ), f"Mask values must be boolean, got {mask.fields[key]} for field {key}"
-        self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
+        assert same_shape(mask.fields, sigma.fields), "mask/sigma shape mismatch"
+        assert torch.equal(mask.time_axis, sigma.time_axis), "mask/sigma time axis mismatch"
+        self.mask, self.sigma, self.sample_points = mask, sigma, sample_points
+
+    @property
+    def time_axis(self) -> Tensor:
+        return self.mask.time_axis
 
     def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
         """Compute log likelihood probability.
@@ -394,7 +404,13 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
     """
 
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
-        self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
+        assert same_shape(mask.fields, sigma.fields), "mask/sigma shape mismatch"
+        assert torch.equal(mask.time_axis, sigma.time_axis), "mask/sigma time axis mismatch"
+        self.mask, self.sigma, self.sample_points = mask, sigma, sample_points
+
+    @property
+    def time_axis(self) -> Tensor:
+        return self.mask.time_axis
 
     def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
         """Compute log likelihood probability.
