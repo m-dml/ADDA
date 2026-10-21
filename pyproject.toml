@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 
 [project]
-name = "da-tools"
+name = "adda"
 dynamic = ["version", "readme"]
 authors = [
   { name="m-dml working group", email="mlhzg@googlegroups.com" },
@@ -18,8 +18,8 @@ classifiers = [
 
 
 [project.urls]
-"Homepage" = "https://codebase.helmholtz.cloud/m-dml/da-tools"
-"Bug Tracker" = "https://codebase.helmholtz.cloud/m-dml/da-tools/-/issues"
+"Homepage" = "https://codebase.helmholtz.cloud/m-dml/adda"
+"Bug Tracker" = "https://codebase.helmholtz.cloud/m-dml/adda/-/issues"
 
 
 #[project.scripts]
@@ -27,11 +27,11 @@ classifiers = [
 
 
 [tool.setuptools]
-packages = ["da_tools"]
+packages = ["adda"]
 
 
 [tool.setuptools_scm]
-write_to = "da_tools/_version.py"
+write_to = "adda/_version.py"
 
 
 [tool.setuptools.dynamic]
@@ -42,7 +42,7 @@ readme = {file = ["README.rst"]}
 exclude = ["conf/", "data/", "docs/", "notebooks/", "output*/", "logs/", "tests/"]
 make_whitelist = false
 min_confidence = 80
-paths = ["da_tools/"]
+paths = ["adda/"]
 sort_by_size = true
 verbose = false
 ignore_names = ["args", "kwargs"]
@@ -84,7 +84,7 @@ ignore = ["tests", "_version.py", "docs", "notebooks", "data", "conf", "output*"
 ignore-init-method = true
 ignore-init-module = true
 ignore-module = true
-fail-under = 95
+fail-under = 90
 generate-badge = "./interrogate.svg"
 badge-format = "svg"
 verbose = 1

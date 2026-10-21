@@ -45,7 +45,7 @@ unittest:
   stage: test
   extends: .before_test_template
   script:
-    - pytest tests/ --junitxml=unittest.xml --cov=da_tools/ --cov-report=xml:coverage.xml
+    - pytest tests/ --junitxml=unittest.xml --cov=da_tools --cov-report=xml:coverage.xml
 
   artifacts:
     when: always
