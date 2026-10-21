@@ -90,7 +90,7 @@ class IidGaussianObsOp(ObservationOperator):
     def time_axis(self) -> Tensor:
         return self.sigma.time_axis
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> Tensor:
+    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True) -> Union[Tensor, TensorDict]:
         """Compute log likelihood probability.
 
         Args:
@@ -99,7 +99,7 @@ class IidGaussianObsOp(ObservationOperator):
             normalized (bool): whether to normalize log probability
         """
         assert isinstance(y, FullStateObservationSet), "invalid ObservationSet class"
-        logp = -weighted_sse(x.fields, y.values, self.sigma)
+        logp = -weighted_sse(x.fields, y.values, self.sigma, reduce_fields=reduce_fields)
         if normalized:
             raise NotImplementedError
         return logp.sum(dim=1)  # sum over time axis
@@ -214,7 +214,7 @@ class LinearGaussianObsOp(ObservationOperator):
             mu_y += (self.H.fields[k] @ v).reshape(s[0], s[1], -1)
         return TensorDict({self.key: mu_y})
 
-    def log_prob(self, x: State, y: FullStateObservationSet, normalized: bool = False) -> float:
+    def log_prob(self, x: State, y: FullStateObservationSet, normalized: bool = False) -> Union[Tensor, TensorDict]:
         mu_y = self.conditional_mean(x)
         r = y[self.key] - mu_y
         logp = ((self.P_chol[self.key] @ r.unsqueeze(-1)) ** 2).sum()
@@ -270,7 +270,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
     def time_axis(self) -> Tensor:
         return self.mask.time_axis
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
+    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True) -> Union[Tensor, TensorDict]:
         """Compute log likelihood probability.
 
         Args:
@@ -281,7 +281,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
         if isinstance(y, MaskedStateObservationSet):
             yhat = mask_state(x, self.mask)
             sigma = mask_state(self.sigma, self.mask)
-            logp = -weighted_sse(yhat, y.values, sigma)
+            logp = -weighted_sse(yhat, y.values, sigma, reduce_fields=reduce_fields)
         elif isinstance(y, GriddedPointObservationSet):
             raise NotImplementedError
         else:
@@ -418,7 +418,7 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
     def time_axis(self) -> Tensor:
         return self.mask.time_axis
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
+    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True) -> Union[Tensor, TensorDict]:
         """Compute log likelihood probability.
 
         Args:
@@ -433,7 +433,7 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
             x_interpolated = time_interpolation_of_regular_state(x, self.mask.time_axis)
             yhat = mask_state(x_interpolated, self.mask)
             sigma = mask_state(self.sigma, self.mask)
-            logp = -weighted_sse(yhat, y.values, sigma)
+            logp = -weighted_sse(yhat, y.values, sigma, reduce_fields=reduce_fields)
         elif isinstance(y, GriddedPointObservationSet):
             raise NotImplementedError
         else:

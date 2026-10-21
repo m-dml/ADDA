@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from textwrap import indent
-from typing import List
+from typing import List, Union
 
 import torch
 from adda.system.state import State
@@ -113,7 +113,7 @@ class DiagonalGaussian(Gaussian):
         self.mu, self.sigma = as_TensorDict(mu), as_TensorDict(sigma)
         assert same_shape(self.mu, self.sigma), "mu/sigma mismatch"
 
-    def log_prob(self, x: TensorDict, normalized: bool = False) -> Tensor:
+    def log_prob(self, x: TensorDict, normalized: bool = False, reduce_fields: bool = True) -> Union[Tensor, TensorDict]:
         """Compute log probability, summing over all non-batch axes.
 
         Args:
@@ -122,7 +122,7 @@ class DiagonalGaussian(Gaussian):
         """
         if normalized:
             raise NotImplementedError
-        return -weighted_sse(x, self.mu, self.sigma)
+        return -weighted_sse(x, self.mu, self.sigma, reduce_fields=reduce_fields)
 
     def sample(self, n_samples: int = None) -> State:
         """Sample from the distribution on states.
