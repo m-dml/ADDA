@@ -22,10 +22,12 @@ class Series:
     ground_truth: Optional[State] = None
     dynamic_input: Optional[State] = None
     static_input: Optional[State] = None
-    spec: Optional["WindowSpec"] = None
 
     _batch_attrs = ("observation", "operator", "ground_truth", "dynamic_input", "static_input")
     _time_invariant = ("static_input",)
+    
+    def __post_init__(self) -> None:
+        self.spec: Optional["WindowSpec"] = None
 
 
 def collate_series(batch: List[Series]) -> Series:
