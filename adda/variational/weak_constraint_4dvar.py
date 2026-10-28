@@ -90,9 +90,15 @@ class WC4DVarLoss(_Loss):
         Returns:
             Tensor: loss value, summed over fields and all dimensions, and averaged over the batch
         """
-        x = self.x.clone()
-        x.fields[:, :: self.n_rollout_steps] = fields
-        x0, x1 = x[:, :: self.n_rollout_steps][:, :-1], x[:, :: self.n_rollout_steps][:, 1:]
+        if self.n_rollout_steps == 1:
+            x = self.x
+            x.fields = fields
+            x0, x1 = x[:, :-1], x[:, 1:]
+        else:
+            self.x.fields = self.x.fields.to(fields.device)
+            x = self.x.clone()
+            x.fields[:, :: self.n_rollout_steps] = fields
+            x0, x1 = x[:, :: self.n_rollout_steps][:, :-1], x[:, :: self.n_rollout_steps][:, 1:]
 
         logp = (
             torch.zeros(
@@ -152,8 +158,10 @@ def wc4dvar_single_window(
     n_steps: int = 10,
     verbose: bool = False,
     loss_list: list = None,
+    loss_component_list: list = None,
     check_inputs: bool = True,
     rollout_init: bool = True,
+    diagnostic_function: Callable = None,
 ):
     """Weak-constraint 4D-Var for a single window of observations. See e.g. equation (28) from [1] and equation (9) from
     [2] for reference. When n_rollout_steps differs from 1, then the scheme is a hybrid between hard- and weak-
@@ -190,13 +198,16 @@ def wc4dvar_single_window(
         n_steps (int): indicates the number of optimizer steps.
         verbose (bool): if True, print loss at each iteration. Default is False.
         loss_list (list, optional): has to be empty. If provided, the loss values are inserted in-place.
+        loss_component_list (list, optional): Has to be empty.
+            If provided, the loss component values are inserted in-place.
         check_inputs (bool): if False, input checking is skipped.
         rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step.
+        diagnostic_function (Callable): Function to call after each optimization step. Should take *x_i* as input.
     Returns:
         x0 (State): optimized state trajectory. first dimension is batch, second is time.
     """
     if check_inputs:
-        dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, model_error_distribs = process_4dvar_inputs(
+        dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, model_error_distribs, _ = process_4dvar_inputs(
             obs_op,
             m_dyn,
             dynamic_inputs,
@@ -233,6 +244,8 @@ def wc4dvar_single_window(
         n_steps=n_steps,
         verbose=verbose,
         loss_list=loss_list,
+        loss_component_list=loss_component_list,
+        diagnostic_function=diagnostic_function,
     )
     if n_rollout_steps == 1:
         return State(fields, time_axis=x_init.time_axis)

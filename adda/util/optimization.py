@@ -19,6 +19,9 @@ def optimize(
     parameters_optimizer_pars: dict = {},
     verbose: bool = False,
     loss_list: list = None,
+    loss_component_list: list = None,
+    parameter_list: list = None,
+    diagnostic_function: Callable = None,
 ) -> Union[Tensor, TensorDict]:
     """
 
@@ -34,6 +37,11 @@ def optimize(
         parameter_optimizer_pars (Dict): optimizer parameters related to the tuned parameters
         verbose (bool): if True, print loss at each iteration. default is False
         loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place
+        loss_component_list (list, optional): Has to be empty. If provided, the loss component values
+            are inserted in-place
+        parameter_list (list, optional): Has to be empty. If provided, the parameter values are inserted
+            in-place at each optimizer step.
+        diagnostic_function (Callable): Function to call after each optimization step. Should take *x_i* as input.
 
     Returns:
         x (Union[Tensor, TensorDict]): optimized inputs to f
@@ -67,6 +75,14 @@ def optimize(
         assert isinstance(loss_list, list), "loss_list should be None or an empty list"
         assert not loss_list, "loss_list should be None or an empty list, but it is not empty"
 
+    if loss_component_list is not None:
+        assert isinstance(loss_component_list, list), "loss_component_list should be None or an empty list"
+        assert not loss_component_list, "loss_component_list should be None or an empty list, but it is not empty"
+
+    if parameter_list is not None:
+        assert isinstance(parameter_list, list), "parameter_list should be None or an empty list"
+        assert not parameter_list, "parameter_list should be None or an empty list, but it is not empty"
+
     for i_opt in range(n_steps):
 
         def closure():
@@ -76,17 +92,25 @@ def optimize(
             Returns: None
             """
             if parameters is None:
-                loss = f(x)
+                if loss_component_list is None:
+                    loss = f(x)
+                else:
+                    loss = f(x, component_list=loss_component_list)
             else:
-                loss = f(x, parameters)
+                if loss_component_list is None:
+                    loss = f(x, parameters)
+                else:
+                    loss = f(x, parameters, component_list=loss_component_list)
             if torch.is_grad_enabled():
                 optimizer.zero_grad()
             if loss.requires_grad:
                 loss.backward()
             if verbose:
-                print(f"iteration {i_opt}: loss = {loss}")
+                print(f"iteration {i_opt}: loss = {loss.item()}")
             if isinstance(loss_list, list):
                 loss_list.append(loss.item())
+            if parameters is not None and isinstance(parameter_list, list):
+                parameter_list.append(parameters.detach().clone().cpu())
             return loss
 
         optimizer.step(closure)
@@ -99,6 +123,9 @@ def optimize(
         for param in inputs_list:
             if torch.isnan(param).any():
                 raise ValueError("NaN encountered during optimization")
+
+        if diagnostic_function is not None:
+            diagnostic_function(x.detach())
 
     if parameters is None:
         return x
