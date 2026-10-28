@@ -113,8 +113,10 @@ def sc4dvar_single_window(
     n_steps: int = 10,
     verbose: bool = False,
     loss_list: list = None,
+    loss_component_list: list = None,
     check_inputs: bool = True,
     c_proj: Callable = None,
+    diagnostic_function: Callable = None,
 ) -> State:
     """Strong-constraint 4D-Var for a single window of observations. See e.g. equation (30) from [1] and equation (10)
     from [2] for reference.
@@ -141,16 +143,19 @@ def sc4dvar_single_window(
         n_steps (int): the number of optimization steps.
         verbose (bool): if True, print loss at each iteration. Default is False.
         loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place.
+        loss_component_list (list, optional): Has to be empty.
+            If provided, the loss component values are inserted in-place.
         check_inputs (bool): if False, input checking is skipped.
         c_proj (Callable): optional projection from control-space fields to model-space fields.
             It must take and return a TensorDict with batch size (1, 1).
             The background_prior is evaluated in control space before this projection.
+        diagnostic_function (Callable): Function to call after each optimization step. Should take *x_i* as input.
 
     Returns:
         x0 (State): optimized initial state
     """
     if check_inputs:
-        dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, _ = process_4dvar_inputs(
+        dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, _, _ = process_4dvar_inputs(
             obs_op,
             m_dyn,
             dynamic_inputs,
@@ -184,6 +189,8 @@ def sc4dvar_single_window(
         n_steps=n_steps,
         verbose=verbose,
         loss_list=loss_list,
+        loss_component_list=loss_component_list,
+        diagnostic_function=diagnostic_function,
     )
     return State(fields, time_axis=x_init.time_axis)
 
