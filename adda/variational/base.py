@@ -168,6 +168,7 @@ def process_4dvar_inputs(
     discard_partial: bool = False,
     rollout_init: bool = True,
     c_proj: Callable = None,
+    param_init: TensorDict = None,
 ) -> Tuple[Tensor, Union[List, Tensor], State, Distribution]:
     """Check/update inputs for 4D-Var routines.
 
@@ -284,10 +285,13 @@ def process_4dvar_inputs(
             ), "dimension mismatch between state sequence and model error prior"
     x_init = x_init.detach().clone()  # might need to change this if we're differentiating through the 4D-Var operations
     x_init.fields.requires_grad_(True)
+    if param_init is not None:
+        param_init.fields = param_init.fields.detach().clone()
+        param_init.fields.requires_grad_(True)
 
     dynamic_inputs, static_inputs = process_extra_inputs(dynamic_inputs, static_inputs, state_time_axis)
 
-    return dynamic_inputs, static_inputs, x_init, state_time_axis, windows, idx_ranges, model_error_distribs
+    return dynamic_inputs, static_inputs, x_init, state_time_axis, windows, idx_ranges, model_error_distribs, param_init
 
 
 def process_wc4dvar_init(
@@ -397,6 +401,7 @@ def sliding_window_4dvar(
         windows,
         idx_ranges,
         model_error_distribs,
+        _,
     ) = process_4dvar_inputs(
         obs_op,
         m_dyn,
