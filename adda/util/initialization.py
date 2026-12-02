@@ -1,3 +1,5 @@
+"""Initialization operators for state estimation from observations."""
+
 import torch
 from adda.observation.data import FullStateObservationSet, MaskedStateObservationSet, ObservationSet
 from adda.system.state import State
