@@ -10,8 +10,8 @@ from adda.variational.strong_constraint_4dvar import sc4dvar_single_window
 from adda.variational.weak_constraint_4dvar import wc4dvar_single_window
 
 # import from the diffops/tridiag package
-from diffops.fabm.passive_model import PassiveModel
-from diffops.gotm.gotm import TracerSimulationOperator
+from marinade.fabm.passive_model import PassiveModel
+from marinade.gotm.gotm import TracerSimulationOperator
 from tensordict import TensorDict
 
 
