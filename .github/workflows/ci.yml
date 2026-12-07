@@ -22,7 +22,7 @@ jobs:
     needs: pre-commit
     runs-on: ubuntu-latest
     container:
-      image: pytorch/pytorch:2.8.0-cuda12.6-cudnn9-runtime
+      image: pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime
     steps:
       - name: Install Git
         run: |
