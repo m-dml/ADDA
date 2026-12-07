@@ -9,7 +9,7 @@ from adda.util.initialization import naive_initialization
 from adda.variational.strong_constraint_4dvar import sc4dvar_single_window
 from adda.variational.weak_constraint_4dvar import wc4dvar_single_window
 
-# import from the diffops/tridiag package
+# import from the marinade package (https://github.com/m-dml/MARINADE)
 from marinade.fabm.passive_model import PassiveModel
 from marinade.gotm.gotm import TracerSimulationOperator
 from tensordict import TensorDict
