@@ -33,11 +33,13 @@ jobs:
           fetch-depth: 0
       - name: Install dependencies and package
         run: |
-          pip install -r requirements.txt
-          python -m setuptools_scm
-          pip install . --no-cache
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m setuptools_scm
+          .venv/bin/python -m pip install . --no-cache-dir
       - name: Run tests
-        run: pytest tests/ --junitxml=unittest.xml --cov=marinade --cov-report=xml:coverage.xml
+        run: .venv/bin/python -m pytest tests/ --junitxml=unittest.xml --cov=adda --cov-report=xml:coverage.xml
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
