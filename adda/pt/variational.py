@@ -38,9 +38,9 @@ class SC4DVarLoss(_Loss):
             objects except dt, which can be a float or Tensor. In general, this will be a user-supplied function that
             describes the known dynamics of a state space model.
             observations (ObservationSet): set of observations to be assimilated.
-            obs_op (ObservationOperator): observation operator used to map between system states and observations
-            dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
-            static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
+            obs_op (ObservationOperator): observation operator used to map between system states and observations.
+            dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance).
+            static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry).
             background_prior (Distribution): prior distribution on initial state. Defaults to None.
             param_prior (Distribution): prior distribution on parameters.
             normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
@@ -121,13 +121,17 @@ def sc4dvar_single_window_pt(
     normalize: bool = False,
     optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
+    parameters_optimizer_pars: dict = {},
     scheduler_class: Type[LRScheduler] = None,
     scheduler_pars: dict = None,
     n_steps: int = 10,
     verbose: bool = False,
     loss_list: list = None,
+    loss_component_list: list = None,
+    parameter_list: list = None,
     check_inputs: bool = True,
     c_proj: Callable = None,
+    diagnostic_function: Callable = None,
 ) -> State:
     """Strong-constraint 4D-Var for joint state and parameter estimation.
 
@@ -146,19 +150,26 @@ def sc4dvar_single_window_pt(
         normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
         optimizer_class (Optimizer): class of a pytorch optimizer, default is LBFGS.
         optimizer_pars (dict): parameters for optimizer (learning rate etc.)
+        parameters_optimizer_pars (dict): dictionary containing distinct optimizer settings
+            for the optimized parameters.
         n_steps (int): the number of optimization steps.
         verbose (bool): if True, print loss at each iteration. Default is False.
         loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place.
+        loss_component_list (list, optional): Has to be empty.
+            If provided, the loss component values are inserted in-place.
+        parameter_list (list, optional): Has to be empty. If provided, the parameter values are inserted in-place at
+            each optimizer step.
         check_inputs (bool): if False, input checking is skipped.
         c_proj (Callable): optional projection from control-space fields to model-space fields.
             It must take and return a TensorDict with batch size (1, 1).
             The background_prior is evaluated in control space before this projection.
+        diagnostic_function (Callable): Function to call after each optimization step. Should take *x_i* as input.
 
     Returns:
         x0 (State): optimized initial state
     """
     if check_inputs:
-        dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, _ = process_4dvar_inputs(
+        dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, _, param_init = process_4dvar_inputs(
             obs_op,
             m_dyn,
             dynamic_inputs,
@@ -168,10 +179,11 @@ def sc4dvar_single_window_pt(
             observations=observations,
             state_time_axis=state_time_axis,
             c_proj=c_proj,
+            param_init=param_init,
         )
     if param_init is None:
         if param_prior is not None:
-            param_init = State(param_prior.mean, time_axis=state_time_axis[:1])
+            param_init = State(param_prior.mean.clone().requires_grad_(True), time_axis=state_time_axis[:1])
         else:
             raise ValueError(
                 "Either param_init or param_prior must be defined to have an initial guess of the parameters."
@@ -199,8 +211,12 @@ def sc4dvar_single_window_pt(
         scheduler_pars,
         n_steps=n_steps,
         parameters=param_init.fields,
+        parameters_optimizer_pars=parameters_optimizer_pars,
         verbose=verbose,
         loss_list=loss_list,
+        loss_component_list=loss_component_list,
+        parameter_list=parameter_list,
+        diagnostic_function=diagnostic_function,
     )
     return State(state_fields, time_axis=x_init.time_axis), State(param_fields, time_axis=param_init.time_axis)
 
@@ -217,6 +233,7 @@ class WC4DVarLoss(_Loss):
         static_inputs: State,
         model_error_distribs: Distribution,
         alpha: float = 1.0,
+        beta: float = 1.0,
         n_rollout_steps: int = 1,
         background_prior: Distribution = None,
         param_prior: Distribution = None,
@@ -233,6 +250,8 @@ class WC4DVarLoss(_Loss):
             static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
             model_error_distribs (Distribution): probability distributions of the model errors at each time step
             alpha (float, optional): weighting factor for model error loss term. Defaults to 1.0.
+            beta (float, optional): weighting factor for parameter prior loss term. Defaults to 1.0.
+            n_rollout_steps (int, optional): number of steps to rollout for the model error term. Defaults to 1.
             background_prior (Distribution, optional): prior on initial state. Defaults to None.
             param_prior (Distribution): prior distribution on parameters.
             normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
@@ -248,6 +267,7 @@ class WC4DVarLoss(_Loss):
             self.static_inputs,
             self.model_error_distribs,
             self.alpha,
+            self.beta,
             self.n_rollout_steps,
             self.background_prior,
             self.parameter_prior,
@@ -260,6 +280,7 @@ class WC4DVarLoss(_Loss):
             static_inputs,
             model_error_distribs,
             alpha,
+            beta,
             n_rollout_steps,
             background_prior,
             param_prior,
@@ -275,19 +296,27 @@ class WC4DVarLoss(_Loss):
         self.x = State(TensorDict(batch_size=(1, self.state_time_axis.nelement())), self.state_time_axis)
         self.parameters = State(TensorDict(batch_size=(1, self.state_time_axis.nelement())), self.state_time_axis)
 
-    def forward(self, fields: TensorDict, parameter_fields: TensorDict) -> Tensor:
+    def forward(self, fields: TensorDict, parameter_fields: TensorDict, component_list=None) -> Tensor:
         """Compute loss function.
 
         Args:
             fields (TensorDict): variable fields for system state trajectory
             parameter_fields (TensorDict): values for the tuned system parameters
+            component_list (list, optional): Has to be empty. If provided, the loss component values
+                are inserted in-place
 
         Returns:
             Tensor: loss value, summed over fields and all dimensions, and averaged over the batch
         """
-        x = self.x.clone()
-        x.fields[:, :: self.n_rollout_steps] = fields
-        x0, x1 = x[:, :: self.n_rollout_steps][:, :-1], x[:, :: self.n_rollout_steps][:, 1:]
+        if self.n_rollout_steps == 1:
+            x = self.x
+            x.fields = fields
+            x0, x1 = x[:, :-1], x[:, 1:]
+        else:
+            self.x.fields = self.x.fields.to(fields.device)
+            x = self.x.clone()
+            x.fields[:, :: self.n_rollout_steps] = fields
+            x0, x1 = x[:, :: self.n_rollout_steps][:, :-1], x[:, :: self.n_rollout_steps][:, 1:]
         self.parameters.fields = parameter_fields
 
         if self.n_rollout_steps == 1:
@@ -314,16 +343,30 @@ class WC4DVarLoss(_Loss):
                 static_inputs=self.static_inputs,
                 parameters=self.parameters,
             )
+
         logp = 0.0 if self.background_prior is None else self.background_prior.log_prob(x.fields[:, :1]).squeeze(1)
+
+        if component_list is not None:
+            assert isinstance(component_list, list), "component_list must be a list"
+            _l = []
+            if self.background_prior is not None:
+                _l.append(-logp.mean(dim=0).item())
         # logp now has only a single singleton batch dimension
         if self.parameter_prior is not None:
-            logp = logp + self.parameter_prior.log_prob(self.parameters.fields)
+            logp = logp + self.beta * self.parameter_prior.log_prob(self.parameters.fields)
+            if component_list is not None:
+                _l.append(-logp.mean(dim=0).item())
         logp = logp + self.obs_op.log_prob(x, self.observations).reshape(
             1,
         )
+        if component_list is not None:
+            _l.append(-logp.mean(dim=0).item())
         logp += self.alpha * self.model_error_distribs.log_prob(x1_pred.fields - x1.fields).sum(
             axis=1
         )  # sum over time axis
+        if component_list is not None:
+            _l.append(-logp.mean(dim=0).item())
+            component_list.append([_l[0]] + [b - a for a, b in zip(_l, _l[1:])])
         if self.normalize:
             logp /= self.obs_op.time_axis.nelement()
         return -logp.mean(dim=0)  # mean over batch axis
@@ -339,6 +382,7 @@ def wc4dvar_single_window_pt(
     dynamic_inputs: State = None,
     static_inputs: State = None,
     alpha: float = 1.0,
+    beta: float = 1.0,
     n_rollout_steps: int = 1,
     background_prior: Distribution = None,
     param_prior: Distribution = None,
@@ -346,25 +390,33 @@ def wc4dvar_single_window_pt(
     state_time_axis: Tensor = None,
     optimizer_class: Type[Optimizer] = torch.optim.LBFGS,
     optimizer_pars: dict = None,
+    parameters_optimizer_pars: dict = {},
     scheduler_class: Type[LRScheduler] = None,
     scheduler_pars: dict = None,
     n_steps: int = 10,
     verbose: bool = False,
     loss_list: list = None,
+    loss_component_list: list = None,
+    parameter_list: list = None,
     check_inputs: bool = True,
     rollout_init: bool = True,
+    diagnostic_function: Callable = None,
 ):
     """Weak-constraint 4D-Var for a single window of observations. See e.g. equation (28) from [1] and equation (9) from
-    [2] for reference.
+    [2] for reference. When n_rollout_steps differs from 1, then the scheme is a hybrid between hard- and weak-
+    constraint 4D-Var, following [3].
 
     [1] Carrassi, Alberto, et al. "Data assimilation in the geosciences: An overview
         of methods, issues, and perspectives." Wiley Interdisciplinary Reviews: Climate Change 9.5 (2018): e535.
     [2] Frion, Anthony, et al. "ADDA: a Modular Framework for Representing,
         Simulating and Assimilating Dynamics with End-to-end Differentiability."
         arXiv preprint arXiv:2608.23297 (2026).
+    [3] Littaye, Jean, Laurent Memery, and Ronan Fablet.
+        "Solving calibration and reanalysis challenges of ocean biogeochemical dynamics
+        with neural schemes: a 1D vertical model case-study." EGUsphere 2026 (2026): 1-42.
 
     Args:
-        m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs
+        m_dyn (Callable): time stepping operator, taking inputs x, dt, dynamic_inputs, static_inputs.
         observations (ObservationSet): The set of observations on which to compute the observation error.
         obs_op (ObservationOperator): The observation operator used to compute the observation error.
         model_error_distribs: distributions of model errors at each time step
@@ -372,8 +424,8 @@ def wc4dvar_single_window_pt(
           dimension, followed by a time dimension.
         param_init (State): first guess for the tuned parameters. Uses parameter prior mean if None.
         state_time_axis (Tensor, optional): the time axis for the optimized x. Has to be regular.
-        dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance)
-        static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry)
+        dynamic_inputs (State): extra inputs defined for each input state (e.g. TOA incoming solar irradiance).
+        static_inputs (State): extra inputs that don't vary over time (e.g. bathymetry).
         alpha (float, optional): weighting factor for model error loss term. Defaults to 1.0.
         n_rollout_steps (int, optional): number of steps to rollout for the model error term. Defaults to 1.
         background_prior (Distribution): prior distribution of the initial state, defaults to None.
@@ -381,18 +433,34 @@ def wc4dvar_single_window_pt(
         normalize (bool): if True, normalizes the assimilation cost by the number of time steps. Defaults to False.
         state_time_axis (Tensor, optional): The time axis on which the assimilated state should be defined.
             If unspecified, uses the time axis of x_init if possible, otherwise the time axis of obs_op.
-        optimizer_class (Optimizer): class of a pytorch optimizer
-        optimizer_pars (dict): dictionary containing parameters for optimizer (learning rate etc.)
-        n_steps (int): indicates the number of optimizer steps
-        verbose (bool): if True, print loss at each iteration. default is False
+        optimizer_class (Optimizer): class of a pytorch optimizer.
+        optimizer_pars (dict): dictionary containing parameters for optimizer (learning rate etc.).
+        parameters_optimizer_pars (dict): dictionary containing distinct optimizer settings
+            for the optimized parameters.
+        n_steps (int): indicates the number of optimizer steps.
+        verbose (bool): if True, print loss at each iteration. default is False.
         loss_list (list, optional): Has to be empty. If provided, the loss values are inserted in-place.
-        check_inputs (bool): if False, input checking is skipped
-        rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step
+        loss_component_list (list, optional): Has to be empty.
+            If provided, the loss component values are inserted in-place.
+        parameter_list (list, optional): Has to be empty. If provided, the parameter values are inserted in-place at
+            each optimizer step.
+        check_inputs (bool): if False, input checking is skipped.
+        rollout_init (bool): indicates whether to copy or rollout the input state if it is only one time step.
+        diagnostic_function (Callable): Function to call after each optimization step. Should take *x_i* as input.
     Returns:
         x0 (State): optimized state trajectory. first dimension is batch, second is time.
     """
     if check_inputs:
-        dynamic_inputs, static_inputs, x_init, state_time_axis, _, _, model_error_distribs = process_4dvar_inputs(
+        (
+            dynamic_inputs,
+            static_inputs,
+            x_init,
+            state_time_axis,
+            _,
+            _,
+            model_error_distribs,
+            param_init,
+        ) = process_4dvar_inputs(
             obs_op,
             m_dyn,
             dynamic_inputs,
@@ -404,10 +472,11 @@ def wc4dvar_single_window_pt(
             n_rollout_steps=n_rollout_steps,
             state_time_axis=state_time_axis,
             rollout_init=rollout_init,
+            param_init=param_init,
         )
     if param_init is None:
         if param_prior is not None:
-            param_init = State(param_prior.mean, time_axis=state_time_axis[:1])
+            param_init = State(param_prior.mean.clone().requires_grad_(True), time_axis=state_time_axis[:1])
         else:
             raise ValueError(
                 "Either param_init or param_prior must be defined to have an initial guess of the parameters."
@@ -421,6 +490,7 @@ def wc4dvar_single_window_pt(
         static_inputs,
         model_error_distribs,
         alpha=alpha,
+        beta=beta,
         n_rollout_steps=n_rollout_steps,
         background_prior=background_prior,
         param_prior=param_prior,
@@ -436,8 +506,12 @@ def wc4dvar_single_window_pt(
         scheduler_pars,
         n_steps=n_steps,
         parameters=param_init.fields,
+        parameters_optimizer_pars=parameters_optimizer_pars,
         verbose=verbose,
         loss_list=loss_list,
+        loss_component_list=loss_component_list,
+        parameter_list=parameter_list,
+        diagnostic_function=diagnostic_function,
     )
     if n_rollout_steps == 1:
         return State(fields, time_axis=state_time_axis), State(param_fields, time_axis=param_init.time_axis)
