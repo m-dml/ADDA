@@ -34,8 +34,6 @@ jobs:
       - name: Install dependencies and package
         run: |
           pip install -r requirements.txt
-          pip install "git+https://github.com/m-dml/MARINADE.git@v1.0.0"
-          pip install "git+https://codebase.helmholtz.cloud/m-dml/mdml-sim.git"
           python -m setuptools_scm
           pip install . --no-cache
       - name: Run tests
