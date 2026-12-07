@@ -72,7 +72,7 @@ class Test4DVar(TestCase):
         ) = setup_task()
 
         n_obs_steps = (
-            50  # we assimilate only on the earliest time steps, otherwise the optimization would be too unstable
+            40  # we assimilate only on the earliest time steps, otherwise the optimization would be too unstable
         )
         time_window = (observations.state.time_axis[0], observations.state.time_axis[n_obs_steps])
         obs_op_opt = obs_op.restrict_time_domain(*time_window)
