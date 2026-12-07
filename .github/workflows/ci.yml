@@ -24,10 +24,10 @@ jobs:
     container:
       image: pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime
     steps:
-      - name: Install Git
+      - name: Install system packages
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends git
+          apt-get install -y --no-install-recommends git python3.12-venv
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
