@@ -1,7 +1,7 @@
 """One trajectory of observations, an operator, and optional inputs."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Optional, TYPE_CHECKING
+from typing import List, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from adda.dataset.fixed_step import WindowSpec
@@ -10,10 +10,6 @@ from adda.observation.data import ObservationSet
 from adda.observation.operators import ObservationOperator
 from adda.system.state import State
 from adda.util.batch import concat
-
-
-if TYPE_CHECKING:
-    from adda.dataset.fixed_step import WindowSpec
 
 
 @dataclass

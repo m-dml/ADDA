@@ -27,7 +27,7 @@ dependencies:
   - coverage
   - tqdm
   - pylint
-  - sphinx>=7.2,<8
+  - sphinx<7.0.0
   - sphinx-autoapi
   - setuptools_scm
   - pytest
@@ -37,8 +37,7 @@ dependencies:
   - netCDF4
   - pip:
       - torch-tb-profiler
-      - furo
-      - myst-parser>=4,<5
+      - sphinx-typo3-theme # sphinx theme
       - seed-intersphinx-mapping
       - tensordict==0.8.3
       - nbformat

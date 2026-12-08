@@ -32,9 +32,7 @@ def synthetic_diffusivity(t, z):
     def gaussian_blob(t0, z0, sigma_t, sigma_z, amplitude, rho=0.0):
         dt = T - t0
         dz = Z - z0
-        exponent = (
-            (dt**2) / (sigma_t**2) - 2 * rho * dt * dz / (sigma_t * sigma_z) + (dz**2) / (sigma_z**2)
-        ) / 2
+        exponent = ((dt**2) / (sigma_t**2) - 2 * rho * dt * dz / (sigma_t * sigma_z) + (dz**2) / (sigma_z**2)) / 2
         return amplitude * torch.exp(-exponent)
 
     blob1 = gaussian_blob(t0=5.0e3, z0=-1.2, sigma_t=2.5e3, sigma_z=1.0, amplitude=1e-3)

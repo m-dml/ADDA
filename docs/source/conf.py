@@ -7,7 +7,7 @@ import os
 import shutil
 import sys
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
+sys.path.insert(0, os.path.abspath("../../adda"))
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -31,7 +31,7 @@ extensions = [
     # "sphinx.ext.intersphinx",
     "sphinx.ext.mathjax",
     # "seed_intersphinx_mapping",
-    "myst_parser",
+    "sphinx_typo3_theme",
 ]
 
 add_module_names = True
@@ -59,7 +59,7 @@ autodoc_inherit_docstrings = False
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 
-html_theme = "furo"
+html_theme = "sphinx_typo3_theme"
 
 # -- Intersphinx options
 # intersphinx_mapping = {
@@ -83,8 +83,8 @@ def cleanup():
 def change_content_of_main_generated_index(app, what, name, obj, options, lines):
     """Add text to the main index page."""
     if what == "module":
-        if name == "adda":
-            lines.insert(0, "API reference for adda.")
+        if name == "da_tools":
+            lines.insert(0, "Api reference for da_tools-tools.")
             print("")
 
 

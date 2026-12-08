@@ -3,6 +3,7 @@
 This module provides functions to split and concatenate objects along a batch dimension. It is used to handle the
 batching and unbatching of objects in the system and observation modules.
 """
+
 import copy
 
 from adda.system.state import State
