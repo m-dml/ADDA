@@ -4,13 +4,14 @@ coverage
 pylint
 setuptools_scm
 torch-tb-profiler
-pytorch-lightning
-tensordict
+lightning==2.5.*
+pytorch-lightning==2.5.*
+tensordict==0.8.3
 pykalman
 pytest
 pytest-cov
 torchmetrics
-torchvision
+torchvision==0.22.*
 jax
 gitpython
 black
@@ -19,6 +20,8 @@ netcdf4
 git+https://codebase.helmholtz.cloud/m-dml/mdml-sim@main
 git+https://codebase.helmholtz.cloud/m-dml/tridiag@main
 
-sphinx<7.0.0
+sphinx>=7.2,<8
 sphinx-autoapi
-sphinx-typo3-theme # sphinx theme
+furo
+myst-parser>=4,<5
+seed-intersphinx-mapping
