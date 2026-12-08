@@ -76,7 +76,9 @@ def allclose(x: Union[Tensor, TensorDict], y: Union[Tensor, TensorDict], **kwarg
     return torch.allclose(x, y, **kwargs)
 
 
-def weighted_sse(x: TensorDict, mu: TensorDict, sigma: TensorDict = None, reduce_fields: bool = True) -> Union[Tensor, TensorDict]:
+def weighted_sse(
+    x: TensorDict, mu: TensorDict, sigma: TensorDict = None, reduce_fields: bool = True
+) -> Union[Tensor, TensorDict]:
     """Compute weighted sum of squared errors (x - mu) / sigma ** 2.
 
     Args:

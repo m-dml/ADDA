@@ -113,7 +113,9 @@ class DiagonalGaussian(Gaussian):
         self.mu, self.sigma = as_TensorDict(mu), as_TensorDict(sigma)
         assert same_shape(self.mu, self.sigma), "mu/sigma mismatch"
 
-    def log_prob(self, x: TensorDict, normalized: bool = False, reduce_fields: bool = True) -> Union[Tensor, TensorDict]:
+    def log_prob(
+        self, x: TensorDict, normalized: bool = False, reduce_fields: bool = True
+    ) -> Union[Tensor, TensorDict]:
         """Compute log probability, summing over all non-batch axes.
 
         Args:

@@ -1,7 +1,7 @@
-""" Utility functions for batching and unbatching objects.
+"""Utility functions for batching and unbatching objects.
 
-This module provides functions to split and concatenate objects along a batch dimension.
-It is used to handle the batching and unbatching of objects in the system and observation modules.
+This module provides functions to split and concatenate objects along a batch dimension. It is used to handle the
+batching and unbatching of objects in the system and observation modules.
 """
 import copy
 
@@ -24,11 +24,9 @@ def _time_invariant(obj) -> frozenset:
 
 
 def split(obj, dim: int):
-    """Split an object along one batch dimension.
-    Dimension 0 is the ensemble axis and dimension 1 is time. Each piece keeps
-    that dimension with length 1. A State is sliced directly. A list or tuple is
-    split elementwise. Any other object must define _batch_attrs; each of those
-    attributes is split and placed on a shallow copy.
+    """Split an object along one batch dimension. Dimension 0 is the ensemble axis and dimension 1 is time. Each piece
+    keeps that dimension with length 1. A State is sliced directly. A list or tuple is split elementwise. Any other
+    object must define _batch_attrs; each of those attributes is split and placed on a shallow copy.
 
     NOTE: On dimension 0 every piece keeps the full time axis. On dimension 1 each
     piece keeps the single timestamp at that index.
@@ -61,18 +59,17 @@ def split(obj, dim: int):
         out.append(clone)
     return out
 
+
 def concat(objs, dim: int):
-    """Concatenate objects along an existing batch dimension.
-    Dimension 0 is the ensemble axis and dimension 1 is time. States are joined
-    with State.cat. Lists and tuples are concatenated elementwise. Any other
-    object must define _batch_attrs; the result is a shallow copy of the first
-    object with each of those attributes concatenated.
+    """Concatenate objects along an existing batch dimension. Dimension 0 is the ensemble axis and dimension 1 is time.
+    States are joined with State.cat. Lists and tuples are concatenated elementwise. Any other object must define
+    _batch_attrs; the result is a shallow copy of the first object with each of those attributes concatenated.
 
     NOTE: On dimension 0 the batch grows and the result keeps the first object's
     time axis. A State has one time axis for the whole batch, so the other
     axes are dropped and their values are not checked. On dimension 1 the
     time axes are placed end to end, in the same order as the fields.
-    
+
     Args:
         objs: Objects of the same kind. Must be non-empty.
         dim: 0 for the ensemble axis, 1 for time.
@@ -104,9 +101,8 @@ def concat(objs, dim: int):
 def slice_time(obj, start: int, end: int):
     """Return a copy restricted to the half-open time range [start, end).
 
-    A State is indexed on its time axis. A list or tuple is sliced elementwise.
-    None is returned unchanged. Any other object must define _batch_attrs; each
-    of those attributes is sliced and placed on a shallow copy. Attributes listed
+    A State is indexed on its time axis. A list or tuple is sliced elementwise. None is returned unchanged. Any other
+    object must define _batch_attrs; each of those attributes is sliced and placed on a shallow copy. Attributes listed
     in _time_invariant are left as they are.
     """
     if obj is None:

@@ -25,7 +25,7 @@ class Series:
 
     _batch_attrs = ("observation", "operator", "ground_truth", "dynamic_input", "static_input")
     _time_invariant = ("static_input",)
-    
+
     def __post_init__(self) -> None:
         self.spec: Optional["WindowSpec"] = None
 

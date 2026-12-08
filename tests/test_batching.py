@@ -56,5 +56,6 @@ class TestBatching(TestCase):
         with self.assertRaises(TypeError):
             split(object(), 0)
 
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

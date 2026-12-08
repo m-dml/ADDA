@@ -2,7 +2,7 @@ import unittest
 from unittest import TestCase
 
 import torch
-from adda.dataset import FixedStepWindowDataset, Series, inference_window, strong_window, weak_window
+from adda.dataset import FixedStepWindowDataset, inference_window, Series, strong_window, weak_window
 from adda.observation.data import MaskedStateObservationSet
 from adda.observation.operators import MaskedIidGaussianObsOp
 from adda.system.state import State
@@ -102,6 +102,7 @@ class TestDataset(TestCase):
                     self.assertEqual(roll1, time.numel())
                 if w + b2 >= max(b1, r):
                     self.assertEqual(ic2_1, time.numel())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

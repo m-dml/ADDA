@@ -1,13 +1,15 @@
-"""Windows measured in samples. The series must have a constant time step."""
+"""Windows measured in samples.
+
+The series must have a constant time step.
+"""
 
 from dataclasses import dataclass
 from typing import List, Union
 
 import torch
-from torch.utils.data import Dataset
-
 from adda.dataset.series import Series
 from adda.util.batch import slice_time, time_length
+from torch.utils.data import Dataset
 
 
 @dataclass(frozen=True)
@@ -27,7 +29,10 @@ class WindowSpec:
     slices: dict[str, tuple[int, int]]
 
     def index_map(self, lengths: list[int]) -> torch.Tensor:
-        """Rows are sequence index, start, and end. End is exclusive."""
+        """Rows are sequence index, start, and end.
+
+        End is exclusive.
+        """
         columns = []
         for i, n in enumerate(lengths):
             pos = torch.arange(self.left, n - self.right, self.shift)
@@ -44,7 +49,7 @@ def inference_window(a: int, b: int, shift: int) -> WindowSpec:
     """Window of a past steps and b future steps around the initial condition.
 
     The only slice is ic, covering the whole window.
-    
+
     Args:
         a: Steps before the anchor.
         b: Steps after the anchor.
@@ -112,9 +117,8 @@ def weak_window(a1: int, a2: int, b1: int, b2: int, w: int, r: int, shift: int) 
 class FixedStepWindowDataset(Dataset):
     """Yield one window of a Series per item.
 
-    left, right, and shift are sample counts, so the series must have a
-    constant time step. A list of Series is for trajectories of different
-    lengths. Equal-length trajectories stay in one Series and use its batch axis.
+    left, right, and shift are sample counts, so the series must have a constant time step. A list of Series is for
+    trajectories of different lengths. Equal-length trajectories stay in one Series and use its batch axis.
     """
 
     def __init__(self, spec: WindowSpec, series: Union[Series, List[Series]]):

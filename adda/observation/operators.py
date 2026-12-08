@@ -85,12 +85,14 @@ class IidGaussianObsOp(ObservationOperator):
         sigma (State): variance per each variable
         """
         self.sigma = sigma
-    
+
     @property
     def time_axis(self) -> Tensor:
         return self.sigma.time_axis
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True) -> Union[Tensor, TensorDict]:
+    def log_prob(
+        self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True
+    ) -> Union[Tensor, TensorDict]:
         """Compute log likelihood probability.
 
         Args:
@@ -270,7 +272,9 @@ class MaskedIidGaussianObsOp(ObservationOperator):
     def time_axis(self) -> Tensor:
         return self.mask.time_axis
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True) -> Union[Tensor, TensorDict]:
+    def log_prob(
+        self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True
+    ) -> Union[Tensor, TensorDict]:
         """Compute log likelihood probability.
 
         Args:
@@ -418,7 +422,9 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
     def time_axis(self) -> Tensor:
         return self.mask.time_axis
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True) -> Union[Tensor, TensorDict]:
+    def log_prob(
+        self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True
+    ) -> Union[Tensor, TensorDict]:
         """Compute log likelihood probability.
 
         Args:
