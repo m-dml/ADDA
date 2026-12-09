@@ -1,3 +1,5 @@
+"""Operators for generating sparse and noisy observations."""
+
 from abc import ABC, abstractmethod
 from typing import Dict, List, Tuple, Union
 
