@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.4.0
+    rev: v6.0.0
     hooks:
       # list of supported hooks: https://pre-commit.com/hooks.html
       - id: trailing-whitespace
@@ -31,13 +31,13 @@ repos:
 
   # finds unreferenced (dead) python code
   - repo: https://github.com/jendrikseipp/vulture
-    rev: "v2.9.1" # or any later Vulture version
+    rev: "v2.16" # or any later Vulture version
     hooks:
       - id: vulture
 
   # python code formatting
   - repo: https://github.com/psf/black
-    rev: 23.9.1
+    rev: 24.10.0
     hooks:
       - id: black
 
@@ -58,19 +58,19 @@ repos:
 
   # python import sorting
   - repo: https://github.com/PyCQA/isort
-    rev: 5.12.0
+    rev: 5.13.2
     hooks:
       - id: isort
         args: [--settings-path, "pyproject.toml"]
 
   # python code analysis
   - repo: https://github.com/PyCQA/flake8
-    rev: 6.1.0
+    rev: 7.1.1
     hooks:
       - id: flake8
 
   - repo: https://github.com/econchick/interrogate
-    rev: 1.5.0
+    rev: 1.7.0
     hooks:
       - id: interrogate
         args: [-c, "pyproject.toml"]

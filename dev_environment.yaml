@@ -1,25 +1,24 @@
 name: da-tools
 
 channels:
-  - nvidia
-  - pytorch
   - conda-forge
 
 dependencies:
-  - python=3.9
+  - python=3.12
   - pip
-  - pytorch-cuda=11.7
-  - pytorch
-  - jax
+  - pytorch=2.7
+  - cuda-version=12.6
   - pre-commit
   - black
   - isort
   - flake8
   - tensorboard
-  - torchvision>=0.14
-  - pytorch-lightning>=2
+  - torchvision=0.22
+  - pytorch-lightning=2.5
   - hydra-core=1.3
+  - jax
   - pykalman=0.11.2
+  - scipy
   - matplotlib
   - ipython
   - jupyterlab
@@ -37,7 +36,6 @@ dependencies:
   - h5py
   - netCDF4
   - pip:
-      - onnxruntime-gpu
       - torch-tb-profiler
       - sphinx-typo3-theme # sphinx theme
       - seed-intersphinx-mapping

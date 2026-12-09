@@ -4,13 +4,14 @@ coverage
 pylint
 setuptools_scm
 torch-tb-profiler
-pytorch-lightning
-tensordict
+lightning==2.5.*
+pytorch-lightning==2.5.*
+tensordict==0.8.3
 pykalman
 pytest
 pytest-cov
 torchmetrics
-torchvision
+torchvision==0.22.*
 jax
 gitpython
 black

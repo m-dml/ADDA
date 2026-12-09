@@ -9,6 +9,7 @@ Followed Q-GCM user guide, Hogg et al (2014), http://q-gcm.org/downloads/q-gcm-v
   - Time integration with Heun.
   - Tested on Intel CPU and NVIDIA GPU with pytorch 1.10 and CUDA 11.2.
 """
+
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -18,9 +19,7 @@ import torch.nn.functional as F
 def compute_laplace_dst(nx, ny, dx, dy, arr_kwargs):
     """Discrete sine transform of the 2D centered discrete laplacian operator."""
     x, y = torch.meshgrid(torch.arange(1, nx - 1, **arr_kwargs), torch.arange(1, ny - 1, **arr_kwargs), indexing="ij")
-    return (
-        2 * (torch.cos(torch.pi / (nx - 1) * x) - 1) / dx**2 + 2 * (torch.cos(torch.pi / (ny - 1) * y) - 1) / dy**2
-    )
+    return 2 * (torch.cos(torch.pi / (nx - 1) * x) - 1) / dx**2 + 2 * (torch.cos(torch.pi / (ny - 1) * y) - 1) / dy**2
 
 
 def dstI1D(x, norm="ortho"):

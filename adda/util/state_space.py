@@ -78,25 +78,26 @@ def allclose(x: Union[Tensor, TensorDict], y: Union[Tensor, TensorDict], **kwarg
     return torch.allclose(x, y, **kwargs)
 
 
-def weighted_sse(x: TensorDict, mu: TensorDict, sigma: TensorDict = None) -> Tensor:
+def weighted_sse(
+    x: TensorDict, mu: TensorDict, sigma: TensorDict = None, reduce_fields: bool = True
+) -> Union[Tensor, TensorDict]:
     """Compute weighted sum of squared errors (x - mu) / sigma ** 2.
 
     Args:
         x (TensorDict): variable(s) for which to calculate the weighted sse
         mu (TensorDict): target for x
         sigma (TensorDict, optional): variance (or inverse weight) for each residual
+        reduce_fields (bool, optional): when False, return one tensor per field instead of their sum
     """
     wsse = TensorDict(batch_size=x.batch_size)
     nbatchdims = wsse.ndim
     z = x - mu if sigma is None else (x - mu) / sigma
     zsq = z * z
-    wsse = None
     for k, v in z.items():
         dims = tuple(range(nbatchdims, v.ndim))
-        if wsse is None:
-            wsse = zsq[k].sum(dim=dims) if dims else zsq[k]
-        else:
-            wsse += zsq[k].sum(dim=dims) if dims else zsq[k]
+        wsse[k] = zsq[k].sum(dim=dims) if dims else zsq[k]
+    if reduce_fields:
+        return sum(wsse.values())
     return wsse
 
 
