@@ -99,6 +99,7 @@ class IidGaussianObsOp(ObservationOperator):
             x (State): current system state variables
             y (ObservationSet): current observed system state
             normalized (bool): whether to normalize log probability
+            reduce_fields (bool, optional): when False, return one tensor per field instead of their sum
         """
         assert isinstance(y, FullStateObservationSet), "invalid ObservationSet class"
         logp = -weighted_sse(x.fields, y.values, self.sigma, reduce_fields=reduce_fields)
@@ -216,9 +217,9 @@ class LinearGaussianObsOp(ObservationOperator):
             mu_y += (self.H.fields[k] @ v).reshape(s[0], s[1], -1)
         return TensorDict({self.key: mu_y})
 
-    def log_prob(self, x: State, y: FullStateObservationSet, normalized: bool = False) -> Union[Tensor, TensorDict]:
+    def log_prob(self, x: State, y: FullStateObservationSet, normalized: bool = False) -> Tensor:
         mu_y = self.conditional_mean(x)
-        r = y[self.key] - mu_y
+        r = y[self.key] - mu_y[self.key]
         logp = ((self.P_chol[self.key] @ r.unsqueeze(-1)) ** 2).sum()
         if normalized:
             raise NotImplementedError
@@ -281,6 +282,7 @@ class MaskedIidGaussianObsOp(ObservationOperator):
             x (State): current system state variables
             y (ObservationSet): current observed state
             normalized (bool): whether to normalize log probability
+            reduce_fields (bool, optional): when False, return one tensor per field instead of their sum
         """
         if isinstance(y, MaskedStateObservationSet):
             yhat = mask_state(x, self.mask)

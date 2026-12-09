@@ -121,6 +121,7 @@ class DiagonalGaussian(Gaussian):
         Args:
             x (TensorDict): variables for which to evaluate the density
             normalized (bool): whether to normalize log probability
+            reduce_fields (bool, optional): when False, return one tensor per field instead of their sum
         """
         if normalized:
             raise NotImplementedError
