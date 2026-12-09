@@ -25,6 +25,14 @@ variables:
   PRE_COMMIT_DEDUPLICATE_MR_AND_BRANCH: "true"
   PRE_COMMIT_AUTO_FIX_BRANCH_ONLY: "true"
 
+# The included template image is Python 3.9 from 2022. pre-commit-hooks v6
+# requires pre-commit >= 3.2, and CI should match the Python 3.12 runtime.
+pre-commit:
+  image:
+    name: pytorchlightning/pytorch_lightning:base-cuda12.6.3-py3.12-torch2.7
+  before_script:
+    - pip install 'pre-commit>=4'
+
 code_quality:
   stage: test
   needs:
@@ -36,6 +44,7 @@ code_quality:
 
 .before_test_template:
   before_script:
+    - git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@codebase.helmholtz.cloud/".insteadOf "https://codebase.helmholtz.cloud/"
     - pip install -r requirements.txt
     - pip install . --no-cache
 
@@ -45,7 +54,7 @@ unittest:
   stage: test
   extends: .before_test_template
   script:
-    - pytest tests/ --junitxml=unittest.xml --cov=da_tools --cov-report=xml:coverage.xml
+    - pytest tests/ --junitxml=unittest.xml --cov=adda --cov-report=xml:coverage.xml
 
   artifacts:
     when: always
