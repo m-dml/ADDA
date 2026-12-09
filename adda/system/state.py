@@ -1,5 +1,6 @@
+"""ADDA state class combining data with a time axis."""
+
 import warnings
-from abc import ABC
 from textwrap import indent
 from typing import Dict, Union
 
@@ -11,7 +12,7 @@ from tensordict import TensorDict
 from torch import Tensor
 
 
-class State(ABC):
+class State:
     """Object representing a system state (trajectory).
 
     Its fields are a Tensordict with two shared (batch) dimensions: the batch dimension, followed by the time dimension.
@@ -335,3 +336,23 @@ def check_time_axis(time_axis, T):
         if T == 0:
             warnings.warn("Instantiating an empty State")
         return time_axis
+
+
+def cat(states, dim: int):
+    """Concatenates several State objects, returning a single concatenated State.
+
+    Args:
+        states: several State objects, structured in e.g. a tuple or a list.
+        dim: 0 for the ensemble axis, 1 for time.
+    Returns:
+        state: concatenation of all input states along the desired dimension.
+    """
+    assert dim in [0, 1], "State objects can only be concatenated over dimension 0 or 1"
+    first_state = states[0]
+    assert isinstance(first_state, State), f"states must contain exclusively State objects, got {type(first_state)}"
+    if dim == 0:
+        return State(tensordict.cat([state.fields for state in states], dim), first_state.time_axis)
+    else:
+        return State(
+            tensordict.cat([state.fields for state in states], dim), torch.cat([state.time_axis for state in states])
+        )

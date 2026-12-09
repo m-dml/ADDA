@@ -6,7 +6,7 @@ channels:
   - conda-forge
 
 dependencies:
-  - python=3.9
+  - python=3.12
   - pip
   - pytorch-cuda=11.7
   - pytorch
