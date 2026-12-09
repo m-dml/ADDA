@@ -98,9 +98,5 @@ class TestVariational(TestCase):
 
         print(f"MSE of assimilated trajectory for slow variables: {MSE_x}")
         print(f"MSE of assimilated trajectory for fast variables: {MSE_y}")
-        self.assertTrue(
-            MSE_x < 0.2, msg="The performance is worse than usual observed results for the slow variables."
-        )
-        self.assertTrue(
-            MSE_y < 0.1, msg="The performance is worse than usual observed results for the fast variables."
-        )
+        self.assertTrue(MSE_x < 0.2, msg="The performance is worse than usual observed results for the slow variables.")
+        self.assertTrue(MSE_y < 0.1, msg="The performance is worse than usual observed results for the fast variables.")
