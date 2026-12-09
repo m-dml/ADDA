@@ -6,7 +6,7 @@ batching and unbatching of objects in the system and observation modules.
 
 import copy
 
-from adda.system.state import State
+from adda.system.state import cat, State
 
 
 def _require_batch_attrs(obj) -> tuple[str, ...]:
@@ -40,6 +40,7 @@ def split(obj, dim: int):
     Raises:
         TypeError: obj has no _batch_attrs.
     """
+    assert dim in [0, 1], f"argument dim must be 0 or 1, got {dim}"
     if isinstance(obj, State):
         n = obj.fields.batch_size[dim]
         if dim == 0:
@@ -79,11 +80,9 @@ def concat(objs, dim: int):
     Raises:
         TypeError: the objects have no _batch_attrs.
     """
+    assert dim in [0, 1], f"argument dim must be 0 or 1, got {dim}"
     if isinstance(objs[0], State):
-        out = objs[0]
-        for other in objs[1:]:
-            out = out.cat(other, dim)
-        return out
+        return cat(objs, dim)
     if isinstance(objs[0], (list, tuple)):
         return type(objs[0])(concat(col, dim) for col in zip(*objs))
     merged = copy.copy(objs[0])

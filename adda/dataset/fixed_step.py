@@ -4,12 +4,8 @@ The series must have a constant time step.
 """
 
 from dataclasses import dataclass
-from typing import List, Union
 
 import torch
-from adda.dataset.series import Series
-from adda.util.batch import slice_time, time_length
-from torch.utils.data import Dataset
 
 
 @dataclass(frozen=True)
@@ -112,25 +108,3 @@ def weak_window(a1: int, a2: int, b1: int, b2: int, w: int, r: int, shift: int) 
             "rollout": (anchor, anchor + r + 1),
         },
     )
-
-
-class FixedStepWindowDataset(Dataset):
-    """Yield one window of a Series per item.
-
-    left, right, and shift are sample counts, so the series must have a constant time step. A list of Series is for
-    trajectories of different lengths. Equal-length trajectories stay in one Series and use its batch axis.
-    """
-
-    def __init__(self, spec: WindowSpec, series: Union[Series, List[Series]]):
-        self.spec = spec
-        self.series = series if isinstance(series, list) else [series]
-        self.index = spec.index_map([time_length(item) for item in self.series])
-
-    def __len__(self) -> int:
-        return int(self.index.shape[1])
-
-    def __getitem__(self, i: int) -> Series:
-        seq, start, end = (int(v) for v in self.index[:, i])
-        window = slice_time(self.series[seq], start, end)
-        window.spec = self.spec
-        return window

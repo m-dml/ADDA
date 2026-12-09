@@ -1,15 +1,14 @@
 """One trajectory of observations, an operator, and optional inputs."""
 
 from dataclasses import dataclass
-from typing import List, Optional, TYPE_CHECKING
+from typing import List, Optional, Union
 
-if TYPE_CHECKING:
-    from adda.dataset.fixed_step import WindowSpec
-
+from adda.dataset.fixed_step import WindowSpec
 from adda.observation.data import ObservationSet
 from adda.observation.operators import ObservationOperator
 from adda.system.state import State
-from adda.util.batch import concat
+from adda.util.batch import concat, slice_time, time_length
+from torch.utils.data import Dataset
 
 
 @dataclass
@@ -31,6 +30,28 @@ class Series:
 
     def __post_init__(self) -> None:
         self.spec: Optional["WindowSpec"] = None
+
+
+class FixedStepWindowDataset(Dataset):
+    """Yield one window of a Series per item.
+
+    left, right, and shift are sample counts, so the series must have a constant time step. A list of Series is for
+    trajectories of different lengths. Equal-length trajectories stay in one Series and use its batch axis.
+    """
+
+    def __init__(self, spec: WindowSpec, series: Union[Series, List[Series]]):
+        self.spec = spec
+        self.series = series if isinstance(series, list) else [series]
+        self.index = spec.index_map([time_length(item) for item in self.series])
+
+    def __len__(self) -> int:
+        return int(self.index.shape[1])
+
+    def __getitem__(self, i: int) -> Series:
+        seq, start, end = (int(v) for v in self.index[:, i])
+        window = slice_time(self.series[seq], start, end)
+        window.spec = self.spec
+        return window
 
 
 def collate_series(batch: List[Series]) -> Series:
