@@ -80,22 +80,31 @@ class ObservationOperator(ABC):
 class IidGaussianObsOp(ObservationOperator):
     """Unmasked Identity Gaussian observation operator."""
 
+    _batch_attrs = ("sigma",)
+
     def __init__(self, sigma: State):
         """Args:
         sigma (State): variance per each variable
         """
-        self.sigma, self.time_axis = sigma, sigma.time_axis
+        self.sigma = sigma
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> Tensor:
+    @property
+    def time_axis(self) -> Tensor:
+        return self.sigma.time_axis
+
+    def log_prob(
+        self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True
+    ) -> Union[Tensor, TensorDict]:
         """Compute log likelihood probability.
 
         Args:
             x (State): current system state variables
             y (ObservationSet): current observed system state
             normalized (bool): whether to normalize log probability
+            reduce_fields (bool, optional): when False, return one tensor per field instead of their sum
         """
         assert isinstance(y, FullStateObservationSet), "invalid ObservationSet class"
-        logp = -weighted_sse(x.fields, y.values, self.sigma)
+        logp = -weighted_sse(x.fields, y.values, self.sigma, reduce_fields=reduce_fields)
         if normalized:
             raise NotImplementedError
         return logp.sum(dim=1)  # sum over time axis
@@ -210,9 +219,9 @@ class LinearGaussianObsOp(ObservationOperator):
             mu_y += (self.H.fields[k] @ v).reshape(s[0], s[1], -1)
         return TensorDict({self.key: mu_y})
 
-    def log_prob(self, x: State, y: FullStateObservationSet, normalized: bool = False) -> float:
+    def log_prob(self, x: State, y: FullStateObservationSet, normalized: bool = False) -> Tensor:
         mu_y = self.conditional_mean(x)
-        r = y[self.key] - mu_y
+        r = y[self.key] - mu_y[self.key]
         logp = ((self.P_chol[self.key] @ r.unsqueeze(-1)) ** 2).sum()
         if normalized:
             raise NotImplementedError
@@ -251,25 +260,36 @@ class MaskedIidGaussianObsOp(ObservationOperator):
         sample_points (bool): if true, uses a sparse data structure for the observations.
     """
 
+    _batch_attrs = ("mask", "sigma")
+
     def __init__(self, mask: State, sigma: State, sample_points: bool = False):
         for key in mask.fields.keys():
             assert (
                 mask.fields[key].dtype == torch.bool
             ), f"Mask values must be boolean, got {mask.fields[key]} for field {key}"
-        self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
+        assert same_shape(mask.fields, sigma.fields), "mask/sigma shape mismatch"
+        assert torch.equal(mask.time_axis, sigma.time_axis), "mask/sigma time axis mismatch"
+        self.mask, self.sigma, self.sample_points = mask, sigma, sample_points
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
+    @property
+    def time_axis(self) -> Tensor:
+        return self.mask.time_axis
+
+    def log_prob(
+        self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True
+    ) -> Union[Tensor, TensorDict]:
         """Compute log likelihood probability.
 
         Args:
             x (State): current system state variables
             y (ObservationSet): current observed state
             normalized (bool): whether to normalize log probability
+            reduce_fields (bool, optional): when False, return one tensor per field instead of their sum
         """
         if isinstance(y, MaskedStateObservationSet):
             yhat = mask_state(x, self.mask)
             sigma = mask_state(self.sigma, self.mask)
-            logp = -weighted_sse(yhat, y.values, sigma)
+            logp = -weighted_sse(yhat, y.values, sigma, reduce_fields=reduce_fields)
         elif isinstance(y, GriddedPointObservationSet):
             raise NotImplementedError
         else:
@@ -395,10 +415,20 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
         sample_points (bool): if true, uses a sparse data structure to sample observation data
     """
 
-    def __init__(self, mask: State, sigma: State, sample_points: bool = False):
-        self.mask, self.sigma, self.sample_points, self.time_axis = mask, sigma, sample_points, mask.time_axis
+    _batch_attrs = ("mask", "sigma")
 
-    def log_prob(self, x: State, y: ObservationSet, normalized: bool = False) -> float:
+    def __init__(self, mask: State, sigma: State, sample_points: bool = False):
+        assert same_shape(mask.fields, sigma.fields), "mask/sigma shape mismatch"
+        assert torch.equal(mask.time_axis, sigma.time_axis), "mask/sigma time axis mismatch"
+        self.mask, self.sigma, self.sample_points = mask, sigma, sample_points
+
+    @property
+    def time_axis(self) -> Tensor:
+        return self.mask.time_axis
+
+    def log_prob(
+        self, x: State, y: ObservationSet, normalized: bool = False, reduce_fields: bool = True
+    ) -> Union[Tensor, TensorDict]:
         """Compute log likelihood probability.
 
         Args:
@@ -413,7 +443,7 @@ class MaskedIidGaussianTimeInterpolatedObsOp(ObservationOperator):
             x_interpolated = time_interpolation_of_regular_state(x, self.mask.time_axis)
             yhat = mask_state(x_interpolated, self.mask)
             sigma = mask_state(self.sigma, self.mask)
-            logp = -weighted_sse(yhat, y.values, sigma)
+            logp = -weighted_sse(yhat, y.values, sigma, reduce_fields=reduce_fields)
         elif isinstance(y, GriddedPointObservationSet):
             raise NotImplementedError
         else:
