@@ -9,6 +9,7 @@ Followed Q-GCM user guide, Hogg et al (2014), http://q-gcm.org/downloads/q-gcm-v
   - Time integration with Heun.
   - Tested on Intel CPU and NVIDIA GPU with pytorch 1.10 and CUDA 11.2.
 """
+
 import numpy as np
 import torch
 import torch.nn.functional as F
