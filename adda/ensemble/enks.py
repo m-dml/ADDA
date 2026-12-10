@@ -33,7 +33,7 @@ class EnKS:
                 If it is a float, assume a spherical Gaussian. If it is a Tensor, assume a diagonal Gaussian.
             inflation (float): Inflation factor to apply  on the ensemble after each analysis step
             linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
-            localization (Localization, optional): Localization object to apply localization to the ensemble covariance. Defaults to None.
+            localization (Localization, optional): Localization object to apply localization to the ensemble covariance.
         """
         self.n_members = n_members
         self.n_variables = n_variables
@@ -97,7 +97,8 @@ class EnKS:
             H (torch.Tensor): Observation matrix, shape (n_obs, n_variables)
             R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs)
             rho_mm (torch.Tensor, optional): Damping matrix for observation space, shape (n_obs, n_obs)
-            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance, shape (n_variables, n_obs)
+            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance, 
+                shape (n_variables, n_obs)
         """
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
         n_members, lag, n_variables = x.shape
@@ -130,7 +131,8 @@ class EnKS:
             R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs),
                 or its diagonal coefficients, shape (n_obs)
             rho_mm (torch.Tensor, optional): Damping matrix for observation space, shape (n_obs, n_obs)
-            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance, shape (n_variables, n_obs)
+            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance, 
+                shape (n_variables, n_obs)
         """
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
         if len(R.shape) == 1:

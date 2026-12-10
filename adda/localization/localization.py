@@ -9,8 +9,8 @@ class Localization(ABC):
     """Abstract base class for localization methods.
 
     It defines the interface for localization methods that are used to taper the covariance matrices with given
-    damping matrices. If the full covariance is not constructed, as in EnKF and EnKS, this damping matrix is used to compute
-    the damping matrices in the observation space.
+    damping matrices. If the full covariance is not constructed, as in EnKF and EnKS, this damping matrix
+    is used to compute the damping matrices in the observation space.
     Kept general to allow different types of localization strategies beyond just matrix-based ones.
     Subclasses must implement the `localize` and `obs_space_loc` methods.
     Attributes:
