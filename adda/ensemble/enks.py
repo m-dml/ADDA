@@ -97,7 +97,7 @@ class EnKS:
             H (torch.Tensor): Observation matrix, shape (n_obs, n_variables)
             R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs)
             rho_mm (torch.Tensor, optional): Damping matrix for observation space, shape (n_obs, n_obs)
-            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance, 
+            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance,
                 shape (n_variables, n_obs)
         """
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
@@ -131,7 +131,7 @@ class EnKS:
             R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs),
                 or its diagonal coefficients, shape (n_obs)
             rho_mm (torch.Tensor, optional): Damping matrix for observation space, shape (n_obs, n_obs)
-            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance, 
+            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance,
                 shape (n_variables, n_obs)
         """
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"

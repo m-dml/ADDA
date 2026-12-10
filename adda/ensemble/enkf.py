@@ -76,7 +76,7 @@ def enkf(
         initial_ensemble_std (Union[float, Tensor]): Standard deviation for ensemble perturbations.
             If it is a float, assume a spherical Gaussian. If it is a Tensor, assume a diagonal Gaussian.
         inflation (float): Inflation factor to apply  on the ensemble after each analysis step
-        localization (Localization, optional): Localization object to apply to the ensemble covariance 
+        localization (Localization, optional): Localization object to apply to the ensemble covariance
             during the analysis step. If None, no localization is applied.
         linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
         verbose (bool): If True, print detailed progress and diagnostic information
