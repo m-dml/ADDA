@@ -4,16 +4,24 @@ from typing import Callable, Union
 
 import torch
 from adda.ensemble.enks import EnKS
+from adda.localization.localization import Localization
 from adda.observation.data import ObservationSet
 from adda.observation.operators import ObservationOperator
 from adda.system.state import State
-from adda.localization.localization import Localization
 
 
 class EnKF(EnKS):
     """Ensemble Kalman Filter object."""
 
-    def __init__(self, n_members, n_variables, initial_ensemble_std=1.0, inflation=1.0, linearize=True, localization: Localization = None):
+    def __init__(
+        self,
+        n_members,
+        n_variables,
+        initial_ensemble_std=1.0,
+        inflation=1.0,
+        linearize=True,
+        localization: Localization = None,
+    ):
         """Initialize the EnKF.
 
         Args:

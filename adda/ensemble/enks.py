@@ -3,18 +3,26 @@
 from typing import Callable, Union
 
 import torch
+from adda.localization.localization import Localization
 from adda.observation.data import ObservationSet
 from adda.observation.operators import ObservationOperator
 from adda.system.state import State
-from adda.localization.localization import Localization
 from tensordict import TensorDict
-
 
 
 class EnKS:
     """Ensemble Kalman Smoother object."""
 
-    def __init__(self, n_members, n_variables, lag, initial_ensemble_std=1.0, inflation=1.0, linearize=True, localization: Localization = None):
+    def __init__(
+        self,
+        n_members,
+        n_variables,
+        lag,
+        initial_ensemble_std=1.0,
+        inflation=1.0,
+        linearize=True,
+        localization: Localization = None,
+    ):
         """Initialize the EnKS.
 
         Args:
@@ -90,7 +98,6 @@ class EnKS:
             R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs)
             rho_mm (torch.Tensor, optional): Damping matrix for observation space, shape (n_obs, n_obs)
             rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance, shape (n_variables, n_obs)
-
         """
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
         n_members, lag, n_variables = x.shape
@@ -193,7 +200,9 @@ class EnKS:
         else:
             rho_mm = None
             rho_nm = None
-        K = self.compute_kalman_gain(X_lag, H, R, rho_mm=rho_mm, rho_nm=rho_nm)  # Shape: (current_lag*n_variables, n_obs)
+        K = self.compute_kalman_gain(
+            X_lag, H, R, rho_mm=rho_mm, rho_nm=rho_nm
+        )  # Shape: (current_lag*n_variables, n_obs)
 
         # Construct the observation noise matrix (computes a Cholesky decomp, so it might be inefficient)
         obs_noise_matrix = torch.distributions.multivariate_normal.MultivariateNormal(
@@ -465,7 +474,9 @@ def enks(
 
     assert hasattr(obs_op, "time_axis"), "The obs_op argument must have a time_axis attribute for EnKF/EnKS"
     assert linearize or localization is None, "Localization requires linearization of the observation operator"
-    assert hasattr(localization, "obs_space_loc") or localization is None, "The localization argument must have an obs_space_loc method for EnKS"
+    assert (
+        hasattr(localization, "obs_space_loc") or localization is None
+    ), "The localization argument must have an obs_space_loc method for EnKS"
     # Simply call the assimilate method of the EnKS object
     key = list(x_init.fields.keys())[0]
 
@@ -477,7 +488,7 @@ def enks(
             initial_ensemble_std=initial_ensemble_std,
             inflation=inflation,
             linearize=linearize,
-            localization=localization
+            localization=localization,
         )
         return enks_obj.assimilate(
             m_dyn=m_dyn,
