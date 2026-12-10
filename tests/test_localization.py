@@ -34,7 +34,7 @@ def test_condition_number():
 
 def test_localized_gain():
     """Test that the computed Kalman gain with observation space localization matches the kalman gain calculated with
-    the localized full state covariance matrix."""
+    the localized full state covariance matrix (for linear H)."""
     K = EnKS.compute_kalman_gain(x.unsqueeze(1), H, R, localization=localization)
     assert torch.allclose(
         K, localization.localize(C_xx) @ H.T @ torch.linalg.inv(H @ localization.localize(C_xx) @ H.T + R)
