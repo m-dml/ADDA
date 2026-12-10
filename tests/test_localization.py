@@ -31,7 +31,10 @@ def test_condition_number():
     assert torch.linalg.matrix_rank(localization.localize(C_xx)) == state_dim
     assert torch.linalg.cond(localization.localize(C_xx)) < torch.linalg.cond(C_xx)
 
-gir 
+
+gir
+
+
 def test_localized_gain():
     """Test that the computed Kalman gain matches the expected formula using the localized covariance matrix."""
     K = EnKS.compute_kalman_gain(x.unsqueeze(1), H, R, localization=localization)
