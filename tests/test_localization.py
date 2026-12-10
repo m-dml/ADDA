@@ -32,8 +32,6 @@ def test_condition_number():
     assert torch.linalg.cond(localization.localize(C_xx)) < torch.linalg.cond(C_xx)
 
 
-gir
-
 
 def test_localized_gain():
     """Test that the computed Kalman gain matches the expected formula using the localized covariance matrix."""
