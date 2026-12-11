@@ -25,6 +25,7 @@ C_xx = (xp.T @ xp) / (n_members - 1)
 
 # Initialize the localization object with the generated damping matrix.
 localization = MatLocalization(rho)
+rho_mm, rho_nm = localization.obs_space_loc(H)
 
 
 class TestLocalization(TestCase):
