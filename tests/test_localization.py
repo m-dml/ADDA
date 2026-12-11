@@ -10,7 +10,7 @@ n_members = torch.randint(5, 20, ()).item()
 # small compared to the state dimension.
 damping_radius = 4
 # Generate the localization matrix using the Gaussian damping function.
-rho = gaussian_damping_1d_uniform_grid((state_dim,), periodic=True, radius=damping_radius)
+rho = gaussian_damping_1d_uniform_grid(state_dim, radius=damping_radius, periodic_domain=True)
 # Select a subset of observations from the state variables.
 observations = torch.randperm(state_dim)[:5]  # select 5 random observations
 H = torch.eye(state_dim, dtype=torch.float64)[observations]
