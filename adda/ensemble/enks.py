@@ -3,6 +3,7 @@
 from typing import Callable, Union
 
 import torch
+from adda.localization.localization import Localization
 from adda.observation.data import ObservationSet
 from adda.observation.operators import ObservationOperator
 from adda.system.state import State
@@ -12,7 +13,16 @@ from tensordict import TensorDict
 class EnKS:
     """Ensemble Kalman Smoother object."""
 
-    def __init__(self, n_members, n_variables, lag, initial_ensemble_std=1.0, inflation=1.0, linearize=True):
+    def __init__(
+        self,
+        n_members,
+        n_variables,
+        lag,
+        initial_ensemble_std=1.0,
+        inflation=1.0,
+        linearize=True,
+        localization: Localization = None,
+    ):
         """Initialize the EnKS.
 
         Args:
@@ -23,6 +33,7 @@ class EnKS:
                 If it is a float, assume a spherical Gaussian. If it is a Tensor, assume a diagonal Gaussian.
             inflation (float): Inflation factor to apply  on the ensemble after each analysis step
             linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
+            localization (Localization, optional): Localization object to apply localization to the ensemble covariance.
         """
         self.n_members = n_members
         self.n_variables = n_variables
@@ -31,6 +42,7 @@ class EnKS:
         self.inflation = inflation
         self.linearize = linearize
         self.ensemble = None
+        self.localization = localization
 
     def initialize_ensemble(self, initial_state: State) -> State:
         """Initialize ensemble members with perturbations around initial state.
@@ -77,13 +89,16 @@ class EnKS:
         return self.ensemble
 
     @staticmethod
-    def compute_kalman_gain(x, H, R):
+    def compute_kalman_gain(x, H, R, rho_mm=None, rho_nm=None):
         """Computes the Kalman gain for the state x.
 
         Args:
             x (torch.Tensor): State over some domain on which the gain is defined, shape (n_members, lag, n_variables)
             H (torch.Tensor): Observation matrix, shape (n_obs, n_variables)
             R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs)
+            rho_mm (torch.Tensor, optional): Damping matrix for observation space, shape (n_obs, n_obs)
+            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance,
+                shape (n_variables, n_obs)
         """
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
         n_members, lag, n_variables = x.shape
@@ -97,13 +112,16 @@ class EnKS:
         """
         xHt = xp @ H.T  # (n_members, n_obs)
         HBHt = xHt.T @ xHt / (n_members - 1)  # (n_obs, n_obs)
-
-        M = HBHt + R  # (n_obs, n_obs)
         BHt = xp_lag.T @ xHt / (n_members - 1)  # (lag*n_variables, n_obs)
+        if rho_nm is not None and rho_mm is not None:
+            BHt = (BHt.reshape(lag, n_variables, HBHt.shape[0]) * rho_nm).reshape(BHt.shape)
+            HBHt = HBHt * rho_mm
+        M = HBHt + R  # (n_obs, n_obs)
+
         K = torch.linalg.solve(M.T, BHt.T).T
         return K
 
-    def compute_kalman_gain_no_linearization(self, x, HXt, R, yhat_ensemble_members):
+    def compute_kalman_gain_no_linearization(self, x, HXt, R, yhat_ensemble_members, rho_mm=None, rho_nm=None):
         """Estimates the Kalman gain for the state x without a linearized observation operator H.
 
         Args:
@@ -112,6 +130,9 @@ class EnKS:
                 using the method of R.N. Bannister 2017 RMetS
             R (torch.Tensor): Observation error covariance matrix, shape (n_obs, n_obs),
                 or its diagonal coefficients, shape (n_obs)
+            rho_mm (torch.Tensor, optional): Damping matrix for observation space, shape (n_obs, n_obs)
+            rho_nm (torch.Tensor, optional): Damping matrix for state-observation cross-covariance,
+                shape (n_variables, n_obs)
         """
         assert len(x.shape) == 3, f"Invalid shape for x: {x.shape}"
         if len(R.shape) == 1:
@@ -121,9 +142,11 @@ class EnKS:
         xp_lag = xp_lag.flatten(1, 2)  # (n_members, lag*n_variables)
 
         HBHt = HXt.T @ HXt / (n_members - 1)  # (n_obs, n_obs)
-        M = HBHt + R  # (n_obs, n_obs)
-
         BHt = xp_lag.T @ yhat_ensemble_members / (n_members - 1)  # (lag*n_variables, n_obs)
+        if rho_nm is not None and rho_mm is not None:
+            BHt = (BHt.reshape(lag, n_variables, HBHt.shape[0]) * rho_nm).reshape(BHt.shape)
+            HBHt = HBHt * rho_mm
+        M = HBHt + R  # (n_obs, n_obs)
         K = torch.linalg.solve(M.T, BHt.T).T
         return K
 
@@ -174,7 +197,14 @@ class EnKS:
         X_lag = self.ensemble.fields[self.key][
             :, time_step_idx - next_lag + 1 : time_step_idx + 1, :
         ]  # Shape: (n_members, current_lag, n_variables)
-        K = self.compute_kalman_gain(X_lag, H, R)  # Shape: (current_lag*n_variables, n_obs)
+        if self.localization is not None:
+            rho_mm, rho_nm = self.localization.obs_space_loc(H)
+        else:
+            rho_mm = None
+            rho_nm = None
+        K = self.compute_kalman_gain(
+            X_lag, H, R, rho_mm=rho_mm, rho_nm=rho_nm
+        )  # Shape: (current_lag*n_variables, n_obs)
 
         # Construct the observation noise matrix (computes a Cholesky decomp, so it might be inefficient)
         obs_noise_matrix = torch.distributions.multivariate_normal.MultivariateNormal(
@@ -416,6 +446,7 @@ def enks(
     initial_ensemble_std: Union[float, torch.Tensor] = 1.0,
     inflation: float = 1.0,
     linearize: bool = True,
+    localization: Localization = None,
     verbose: bool = False,
 ) -> tuple:
     """Perform ensemble Kalman smoother data assimilation using EnKS. See e.g. section 4.3 from [1] for reference.
@@ -436,6 +467,7 @@ def enks(
             If it is a float, assume a spherical Gaussian. If it is a Tensor, assume a diagonal Gaussian.
         inflation (float): Inflation factor to apply  on the ensemble after each analysis step
         linearize (bool): Indicates whether to linearize the observation operator or use a nonlinear approximation
+        localization (Localization): Localization object to apply localization during the assimilation steps
         verbose (bool): If True, print detailed progress and diagnostic information
 
     Returns:
@@ -443,7 +475,10 @@ def enks(
     """
 
     assert hasattr(obs_op, "time_axis"), "The obs_op argument must have a time_axis attribute for EnKF/EnKS"
-
+    assert linearize or localization is None, "Localization requires linearization of the observation operator"
+    assert (
+        hasattr(localization, "obs_space_loc") or localization is None
+    ), "The localization argument must have an obs_space_loc method for EnKS"
     # Simply call the assimilate method of the EnKS object
     key = list(x_init.fields.keys())[0]
 
@@ -455,6 +490,7 @@ def enks(
             initial_ensemble_std=initial_ensemble_std,
             inflation=inflation,
             linearize=linearize,
+            localization=localization,
         )
         return enks_obj.assimilate(
             m_dyn=m_dyn,
