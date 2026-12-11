@@ -63,9 +63,25 @@ class MatLocalization(Localization):
         self.device = device
 
     def localize(self, covariance: Tensor) -> Tensor:
+        """Apply localization to the given covariance matrix.
+
+        Args:
+            covariance (Tensor): The covariance matrix to be localized.
+
+        Returns:
+            Tensor: The localized covariance matrix.
+        """
         return self.damping_matrix * covariance
 
     def obs_space_loc(self, H: Union[Tensor, torch.sparse_coo_tensor]) -> Tuple[Tensor, Tensor]:
+        """Compute the localization matrices in the observation space.
+
+        Args:
+            H (Union[Tensor, torch.sparse_coo_tensor]): The observation operator matrix.
+
+        Returns:
+            Tuple[Tensor, Tensor]: The localization matrices in the observation space.
+        """
         if H.is_sparse:
             H = H.coalesce()
             _, obs_indices = H.indices()

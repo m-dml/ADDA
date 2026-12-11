@@ -23,19 +23,21 @@ C_xx = (xp.T @ xp) / (n_members - 1)
 
 # Initialize the localization object with the generated damping matrix.
 localization = MatLocalization(rho)
+rho_mm, rho_nm = localization.obs_space_loc(H)
 
 
 def test_condition_number():
     """Test that the localized covariance matrix has full rank and a lower condition number than the original covariance
     matrix."""
-    assert torch.linalg.matrix_rank(localization.localize(C_xx)) == state_dim
     assert torch.linalg.cond(localization.localize(C_xx)) < torch.linalg.cond(C_xx)
+    assert torch.linalg.matrix_rank(localization.localize(C_xx)) == state_dim
+
 
 
 def test_localized_gain():
     """Test that the computed Kalman gain with observation space localization matches the kalman gain calculated with
     the localized full state covariance matrix (for linear H)."""
-    K = EnKS.compute_kalman_gain(x.unsqueeze(1), H, R, localization=localization)
+    K = EnKS.compute_kalman_gain(x.unsqueeze(1), H, R, rho_mm, rho_nm)
     assert torch.allclose(
         K, localization.localize(C_xx) @ H.T @ torch.linalg.inv(H @ localization.localize(C_xx) @ H.T + R)
     )
