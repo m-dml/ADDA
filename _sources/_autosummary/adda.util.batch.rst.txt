@@ -1,0 +1,36 @@
+batch
+=====
+
+
+.. automodule:: adda.util.batch
+
+    
+    
+    
+
+   
+   
+   
+
+   
+   
+   .. rubric:: Functions
+
+   .. autosummary::
+      :toctree:
+      :template: custom-base.rst
+   
+      concat
+      slice_time
+      split
+      time_length
+   
+   
+
+   
+   
+   
+
+   
+   
+   

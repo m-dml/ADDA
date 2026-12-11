@@ -1,0 +1,6 @@
+time\_length
+============
+
+.. currentmodule:: adda.util.batch
+
+.. autofunction:: time_length

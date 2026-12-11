@@ -1,0 +1,6 @@
+strong\_window
+==============
+
+.. currentmodule:: adda.dataset.fixed_step
+
+.. autofunction:: strong_window

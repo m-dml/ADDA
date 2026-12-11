@@ -1,0 +1,35 @@
+dataset
+=======
+
+
+.. automodule:: adda.dataset
+
+    
+    
+    .. rubric:: Modules
+
+    .. autosummary::
+       :toctree:
+       :template: custom-module.rst
+       :recursive:
+    
+       fixed_step
+       series
+    
+    
+
+   
+   
+   
+
+   
+   
+   
+
+   
+   
+   
+
+   
+   
+   

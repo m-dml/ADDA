@@ -1,0 +1,6 @@
+concat
+======
+
+.. currentmodule:: adda.util.batch
+
+.. autofunction:: concat

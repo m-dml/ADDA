@@ -1,0 +1,34 @@
+localization
+============
+
+
+.. automodule:: adda.localization.localization
+
+    
+    
+    
+
+   
+   
+   
+
+   
+   
+   
+
+   
+   
+   .. rubric:: Classes
+
+   .. autosummary::
+      :toctree:
+      :template: custom-class.rst
+   
+      Localization
+      MatLocalization
+   
+   
+
+   
+   
+   

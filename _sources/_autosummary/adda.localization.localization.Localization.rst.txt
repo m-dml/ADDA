@@ -1,0 +1,24 @@
+Localization
+============
+
+.. currentmodule:: adda.localization.localization
+
+.. autoclass:: Localization
+   :members:
+
+   
+
+   
+   .. rubric:: Methods
+
+   .. autosummary::
+   
+      ~Localization.__init__
+      ~Localization.localize
+      ~Localization.obs_space_loc
+   
+   
+
+   
+   
+   

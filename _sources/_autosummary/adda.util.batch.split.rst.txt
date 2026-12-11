@@ -1,0 +1,6 @@
+split
+=====
+
+.. currentmodule:: adda.util.batch
+
+.. autofunction:: split
