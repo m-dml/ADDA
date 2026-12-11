@@ -1,3 +1,5 @@
+from unittest import TestCase
+
 import torch
 from adda.ensemble.enks import EnKS
 from adda.localization.damping import gaussian_damping_1d_uniform_grid
@@ -25,17 +27,20 @@ C_xx = (xp.T @ xp) / (n_members - 1)
 localization = MatLocalization(rho)
 
 
-def test_condition_number():
-    """Test that the localized covariance matrix has full rank and a lower condition number than the original covariance
-    matrix."""
-    assert torch.linalg.matrix_rank(localization.localize(C_xx)) == state_dim
-    assert torch.linalg.cond(localization.localize(C_xx)) < torch.linalg.cond(C_xx)
+class TestLocalization(TestCase):
+    def test_condition_number(self):
+        """Test that the localized covariance matrix has full rank and a lower condition number than the original
+        covariance matrix."""
+        self.assertTrue(torch.linalg.matrix_rank(localization.localize(C_xx)) == state_dim)
+        self.assertTrue(torch.linalg.cond(localization.localize(C_xx)) < torch.linalg.cond(C_xx))
 
-
-def test_localized_gain():
-    """Test that the computed Kalman gain with observation space localization matches the kalman gain calculated with
-    the localized full state covariance matrix (for linear H)."""
-    K = EnKS.compute_kalman_gain(x.unsqueeze(1), H, R, localization=localization)
-    assert torch.allclose(
-        K, localization.localize(C_xx) @ H.T @ torch.linalg.inv(H @ localization.localize(C_xx) @ H.T + R)
-    )
+    def test_localized_gain(self):
+        """Test that the computed Kalman gain with observation space localization matches the kalman gain calculated
+        with the localized full state covariance matrix (for linear H)."""
+        rho_mm, rho_nm = localization.obs_space_loc(H)
+        K = EnKS.compute_kalman_gain(x.unsqueeze(1), H, R, rho_mm=rho_mm, rho_nm=rho_nm)
+        self.assertTrue(
+            torch.allclose(
+                K, localization.localize(C_xx) @ H.T @ torch.linalg.inv(H @ localization.localize(C_xx) @ H.T + R)
+            )
+        )
