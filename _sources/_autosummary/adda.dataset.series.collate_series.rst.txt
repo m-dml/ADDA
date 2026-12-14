@@ -1,0 +1,6 @@
+collate\_series
+===============
+
+.. currentmodule:: adda.dataset.series
+
+.. autofunction:: collate_series

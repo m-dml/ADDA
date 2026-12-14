@@ -1,0 +1,24 @@
+MatLocalization
+===============
+
+.. currentmodule:: adda.localization.localization
+
+.. autoclass:: MatLocalization
+   :members:
+
+   
+
+   
+   .. rubric:: Methods
+
+   .. autosummary::
+   
+      ~MatLocalization.__init__
+      ~MatLocalization.localize
+      ~MatLocalization.obs_space_loc
+   
+   
+
+   
+   
+   

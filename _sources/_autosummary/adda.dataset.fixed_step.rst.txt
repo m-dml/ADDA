@@ -1,0 +1,43 @@
+fixed\_step
+===========
+
+
+.. automodule:: adda.dataset.fixed_step
+
+    
+    
+    
+
+   
+   
+   
+
+   
+   
+   .. rubric:: Functions
+
+   .. autosummary::
+      :toctree:
+      :template: custom-base.rst
+   
+      inference_window
+      strong_window
+      weak_window
+   
+   
+
+   
+   
+   .. rubric:: Classes
+
+   .. autosummary::
+      :toctree:
+      :template: custom-class.rst
+   
+      WindowSpec
+   
+   
+
+   
+   
+   

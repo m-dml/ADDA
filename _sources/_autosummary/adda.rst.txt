@@ -1,0 +1,44 @@
+﻿adda
+====
+
+
+.. automodule:: adda
+
+    
+    
+    .. rubric:: Modules
+
+    .. autosummary::
+       :toctree:
+       :template: custom-module.rst
+       :recursive:
+    
+       convert
+       dataset
+       ensemble
+       kalman
+       localization
+       observation
+       probability
+       pt
+       system
+       util
+       variational
+    
+    
+
+   
+   
+   
+
+   
+   
+   
+
+   
+   
+   
+
+   
+   
+   

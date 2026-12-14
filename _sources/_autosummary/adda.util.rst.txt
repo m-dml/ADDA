@@ -1,0 +1,42 @@
+util
+====
+
+
+.. automodule:: adda.util
+
+    
+    
+    .. rubric:: Modules
+
+    .. autosummary::
+       :toctree:
+       :template: custom-module.rst
+       :recursive:
+    
+       batch
+       data
+       index
+       initialization
+       mask
+       optimization
+       state_space
+       typing
+       visualization
+    
+    
+
+   
+   
+   
+
+   
+   
+   
+
+   
+   
+   
+
+   
+   
+   

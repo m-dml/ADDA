@@ -1,0 +1,33 @@
+damping
+=======
+
+
+.. automodule:: adda.localization.damping
+
+    
+    
+    
+
+   
+   
+   
+
+   
+   
+   .. rubric:: Functions
+
+   .. autosummary::
+      :toctree:
+      :template: custom-base.rst
+   
+      gaussian_damping_1d_uniform_grid
+   
+   
+
+   
+   
+   
+
+   
+   
+   

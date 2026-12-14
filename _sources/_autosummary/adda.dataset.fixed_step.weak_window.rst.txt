@@ -1,0 +1,6 @@
+weak\_window
+============
+
+.. currentmodule:: adda.dataset.fixed_step
+
+.. autofunction:: weak_window

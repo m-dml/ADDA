@@ -1,0 +1,32 @@
+Series
+======
+
+.. currentmodule:: adda.dataset.series
+
+.. autoclass:: Series
+   :members:
+
+   
+
+   
+   .. rubric:: Methods
+
+   .. autosummary::
+   
+      ~Series.__init__
+   
+   
+
+   
+   
+   .. rubric:: Attributes
+
+   .. autosummary::
+   
+      ~Series.dynamic_input
+      ~Series.ground_truth
+      ~Series.static_input
+      ~Series.observation
+      ~Series.operator
+   
+   

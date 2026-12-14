@@ -1,0 +1,6 @@
+cat
+===
+
+.. currentmodule:: adda.system.state
+
+.. autofunction:: cat

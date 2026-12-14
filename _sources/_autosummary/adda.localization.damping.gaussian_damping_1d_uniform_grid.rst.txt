@@ -1,0 +1,6 @@
+gaussian\_damping\_1d\_uniform\_grid
+====================================
+
+.. currentmodule:: adda.localization.damping
+
+.. autofunction:: gaussian_damping_1d_uniform_grid

@@ -1,0 +1,22 @@
+FixedStepWindowDataset
+======================
+
+.. currentmodule:: adda.dataset.series
+
+.. autoclass:: FixedStepWindowDataset
+   :members:
+
+   
+
+   
+   .. rubric:: Methods
+
+   .. autosummary::
+   
+      ~FixedStepWindowDataset.__init__
+   
+   
+
+   
+   
+   

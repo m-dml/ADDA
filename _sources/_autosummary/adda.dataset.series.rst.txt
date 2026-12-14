@@ -1,0 +1,42 @@
+series
+======
+
+
+.. automodule:: adda.dataset.series
+
+    
+    
+    
+
+   
+   
+   
+
+   
+   
+   .. rubric:: Functions
+
+   .. autosummary::
+      :toctree:
+      :template: custom-base.rst
+   
+      collate_series
+   
+   
+
+   
+   
+   .. rubric:: Classes
+
+   .. autosummary::
+      :toctree:
+      :template: custom-class.rst
+   
+      FixedStepWindowDataset
+      Series
+   
+   
+
+   
+   
+   

@@ -1,0 +1,32 @@
+WindowSpec
+==========
+
+.. currentmodule:: adda.dataset.fixed_step
+
+.. autoclass:: WindowSpec
+   :members:
+
+   
+
+   
+   .. rubric:: Methods
+
+   .. autosummary::
+   
+      ~WindowSpec.__init__
+      ~WindowSpec.index_map
+   
+   
+
+   
+   
+   .. rubric:: Attributes
+
+   .. autosummary::
+   
+      ~WindowSpec.left
+      ~WindowSpec.right
+      ~WindowSpec.shift
+      ~WindowSpec.slices
+   
+   

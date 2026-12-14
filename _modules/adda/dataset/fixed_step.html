@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>adda.dataset.fixed_step &#8212; ADDA 0.1.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/alabaster.css?v=27fed22d" />
+    <script src="../../../_static/documentation_options.js?v=01f34227"></script>
+    <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="icon" href="../../../_static/m-dml_logo_dark.png"/>
+    <link rel="index" title="Index" href="../../../genindex.html" />
+    <link rel="search" title="Search" href="../../../search.html" />
+   
+  <link rel="stylesheet" href="../../../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <h1>Source code for adda.dataset.fixed_step</h1><div class="highlight"><pre>
+<span></span><span class="sd">&quot;&quot;&quot;Windows measured in samples.</span>
+
+<span class="sd">The series must have a constant time step.</span>
+<span class="sd">&quot;&quot;&quot;</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+
+
+<div class="viewcode-block" id="WindowSpec">
+<a class="viewcode-back" href="../../../_autosummary/adda.dataset.fixed_step.WindowSpec.html#adda.dataset.fixed_step.WindowSpec">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">WindowSpec</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;One window shape placed along a trajectory.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        left: Steps before the anchor.</span>
+<span class="sd">        right: Steps after the anchor.</span>
+<span class="sd">        shift: Step between consecutive window starts.</span>
+<span class="sd">        slices: Mapping of slice names to half-open ranges inside the window.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">left</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">right</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">shift</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">slices</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span>
+
+<div class="viewcode-block" id="WindowSpec.index_map">
+<a class="viewcode-back" href="../../../_autosummary/adda.dataset.fixed_step.WindowSpec.html#adda.dataset.fixed_step.WindowSpec.index_map">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">index_map</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">lengths</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Rows are sequence index, start, and end.</span>
+
+<span class="sd">        End is exclusive.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">columns</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">n</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">lengths</span><span class="p">):</span>
+            <span class="n">pos</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">left</span><span class="p">,</span> <span class="n">n</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">right</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">shift</span><span class="p">)</span>
+            <span class="n">start</span> <span class="o">=</span> <span class="n">pos</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">left</span>
+            <span class="n">end</span> <span class="o">=</span> <span class="n">pos</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">right</span> <span class="o">+</span> <span class="mi">1</span>
+            <span class="n">seq</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="n">pos</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span>
+            <span class="n">columns</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">seq</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">]))</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">columns</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">long</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">(</span><span class="n">columns</span><span class="p">,</span> <span class="n">dim</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">long</span><span class="p">()</span></div>
+</div>
+
+
+
+<div class="viewcode-block" id="inference_window">
+<a class="viewcode-back" href="../../../_autosummary/adda.dataset.fixed_step.inference_window.html#adda.dataset.fixed_step.inference_window">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">inference_window</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">shift</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">WindowSpec</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Window of a past steps and b future steps around the initial condition.</span>
+
+<span class="sd">    The only slice is ic, covering the whole window.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        a: Steps before the anchor.</span>
+<span class="sd">        b: Steps after the anchor.</span>
+<span class="sd">        shift: Step between consecutive window starts.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">WindowSpec</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">shift</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;ic&quot;</span><span class="p">:</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">a</span> <span class="o">+</span> <span class="n">b</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)})</span></div>
+
+
+
+<div class="viewcode-block" id="strong_window">
+<a class="viewcode-back" href="../../../_autosummary/adda.dataset.fixed_step.strong_window.html#adda.dataset.fixed_step.strong_window">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">strong_window</span><span class="p">(</span><span class="n">a</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">r</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">shift</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">WindowSpec</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Inference window plus a rollout of r steps from the initial condition.</span>
+
+<span class="sd">    The window extends to whichever of b and r reaches farther. Slices are</span>
+<span class="sd">    ic and rollout.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        a: Steps before the anchor.</span>
+<span class="sd">        b: Steps after the anchor.</span>
+<span class="sd">        r: Steps in the rollout.</span>
+<span class="sd">        shift: Step between consecutive window starts.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">right</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">r</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">WindowSpec</span><span class="p">(</span>
+        <span class="n">a</span><span class="p">,</span>
+        <span class="n">right</span><span class="p">,</span>
+        <span class="n">shift</span><span class="p">,</span>
+        <span class="p">{</span>
+            <span class="s2">&quot;ic&quot;</span><span class="p">:</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">a</span> <span class="o">+</span> <span class="n">b</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span>
+            <span class="s2">&quot;rollout&quot;</span><span class="p">:</span> <span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">a</span> <span class="o">+</span> <span class="n">r</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span>
+        <span class="p">},</span>
+    <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="weak_window">
+<a class="viewcode-back" href="../../../_autosummary/adda.dataset.fixed_step.weak_window.html#adda.dataset.fixed_step.weak_window">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">weak_window</span><span class="p">(</span><span class="n">a1</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">a2</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">b1</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">b2</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">w</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">r</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">shift</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">WindowSpec</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Two initial conditions, w steps apart, plus a rollout of r steps.</span>
+
+<span class="sd">    Each condition keeps its own past and future. The window covers whichever</span>
+<span class="sd">    of those extents, and the rollout, reaches farthest. Slices are ic, ic2,</span>
+<span class="sd">    and rollout.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        a1: Steps before the first anchor.</span>
+<span class="sd">        a2: Steps before the second anchor.</span>
+<span class="sd">        b1: Steps after the first anchor.</span>
+<span class="sd">        b2: Steps after the second anchor.</span>
+<span class="sd">        w: Steps between the two anchors.</span>
+<span class="sd">        r: Steps in the rollout.</span>
+<span class="sd">        shift: Step between consecutive window starts.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">left</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">a1</span><span class="p">,</span> <span class="n">a2</span> <span class="o">-</span> <span class="n">w</span><span class="p">)</span>
+    <span class="n">right</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">b1</span><span class="p">,</span> <span class="n">r</span><span class="p">,</span> <span class="n">w</span> <span class="o">+</span> <span class="n">b2</span><span class="p">)</span>
+    <span class="n">anchor</span> <span class="o">=</span> <span class="n">left</span>
+    <span class="n">second</span> <span class="o">=</span> <span class="n">anchor</span> <span class="o">+</span> <span class="n">w</span>
+    <span class="k">return</span> <span class="n">WindowSpec</span><span class="p">(</span>
+        <span class="n">left</span><span class="p">,</span>
+        <span class="n">right</span><span class="p">,</span>
+        <span class="n">shift</span><span class="p">,</span>
+        <span class="p">{</span>
+            <span class="s2">&quot;ic1&quot;</span><span class="p">:</span> <span class="p">(</span><span class="n">anchor</span> <span class="o">-</span> <span class="n">a1</span><span class="p">,</span> <span class="n">anchor</span> <span class="o">+</span> <span class="n">b1</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span>
+            <span class="s2">&quot;ic2&quot;</span><span class="p">:</span> <span class="p">(</span><span class="n">second</span> <span class="o">-</span> <span class="n">a2</span><span class="p">,</span> <span class="n">second</span> <span class="o">+</span> <span class="n">b2</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span>
+            <span class="s2">&quot;rollout&quot;</span><span class="p">:</span> <span class="p">(</span><span class="n">anchor</span><span class="p">,</span> <span class="n">anchor</span> <span class="o">+</span> <span class="n">r</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span>
+        <span class="p">},</span>
+    <span class="p">)</span></div>
+
+</pre></div>
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+            <p class="logo"><a href="../../../index.html">
+              <img class="logo" src="../../../_static/m-dml_logo_banner_cropped.png" alt="Logo of ADDA"/>
+            </a></p>
+<h1 class="logo"><a href="../../../index.html">ADDA</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../index.html">Documentation of ADDA</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../_autosummary/adda.html">adda</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../../../index.html">Documentation overview</a><ul>
+  <li><a href="../../index.html">Module code</a><ul>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2026, m-dml team.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+    </div>
+
+    
+
+    
+  </body>
+</html>

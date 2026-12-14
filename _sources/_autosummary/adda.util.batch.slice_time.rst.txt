@@ -1,0 +1,6 @@
+slice\_time
+===========
+
+.. currentmodule:: adda.util.batch
+
+.. autofunction:: slice_time

@@ -1,0 +1,6 @@
+inference\_window
+=================
+
+.. currentmodule:: adda.dataset.fixed_step
+
+.. autofunction:: inference_window
